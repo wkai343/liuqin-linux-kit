@@ -47,7 +47,7 @@ class SourceTests(unittest.TestCase):
         pipeline=flow.Flow(data,lambda *_a,**_k:self.fail('unexpected build'),distribution='fedora')
         self.assertEqual(pipeline.kernel_source_lock(),PROJECT/'build/kernel/source.json')
         target=json.loads(pipeline.kernel_source_lock().read_text())
-        self.assertEqual(target['branch'],'v7.3.4')
+        self.assertEqual(target['branch'],'v7.3.6')
         data['kernel_source_lock']='custom/target.json'
         self.assertEqual(pipeline.kernel_source_lock(),PROJECT/'custom/target.json')
 

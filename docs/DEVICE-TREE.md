@@ -8,7 +8,7 @@ Fedora 临时启动后可见三个 CPU 能耗域、核心空闲驻留，以及�
 
 ## 来源与移植原则
 
-当前设备树由 kernel.org 7.3.4、保留已有 Liuqin 适配的
+当前设备树由 kernel.org 7.3.6、保留已有 Liuqin 适配的
 [`0001` 补丁](../build/kernel/patches/linux-7.3/0001-preserve-liuqin-adaptation.patch)及后续板级补丁组成。
 `0001` 将 `linux-sm8450-liuqin` 的 `fe81794b` 基线和项目既有适配迁移到当前内核；
 SoC、PMIC 与板级节点须配合本项目使用的主线驱动接口。

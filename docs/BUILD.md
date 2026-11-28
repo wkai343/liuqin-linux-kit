@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) ｜ [安装助手](INSTALLER-GUI.md) ｜ [内核更新](KERNEL-UPDATES.md)
 
-默认构建 Linux 7.3.4 + Fedora 45 KDE Plasma 的配套 boot/rootfs。安装环境使用独立的原生 ADB Rec。硬件实现与验收范围见[内核适配总清单](HARDWARE.md)。
+默认构建 Linux 7.3.6 + Fedora 45 KDE Plasma 的配套 boot/rootfs。安装环境使用独立的原生 ADB Rec。硬件实现与验收范围见[内核适配总清单](HARDWARE.md)。
 
 ## 构建步骤
 
@@ -141,7 +141,7 @@ PY
 
 ### 启动与设备适配
 
-目标引导使用 [native-bootargs.txt](../device/native-bootargs.txt) 和 [native-display.config](../build/kernel/configs/native-display.config)，四档刷新率默认配置见[显示文档](DISPLAY.md#默认配置)。原生 Rec 同样使用 Linux 7.3.4 公共源码和补丁，配置、专用补丁与构建产物独立，见 [Rec 内核配方](../build/recovery/kernel/README.md)。
+目标引导使用 [native-bootargs.txt](../device/native-bootargs.txt) 和 [native-display.config](../build/kernel/configs/native-display.config)，四档刷新率默认配置见[显示文档](DISPLAY.md#默认配置)。原生 Rec 同样使用 Linux 7.3.6 公共源码和补丁，配置、专用补丁与构建产物独立，见 [Rec 内核配方](../build/recovery/kernel/README.md)。
 
 - **图形启动**：Fedora 启用 Plymouth 时装配独立启动运行包。运行包的 `runtime.json` 必须用布尔值 `firmware_splash` 声明是否支持固件帧缓冲交接。默认配方应用 `firmware-splash.config`，使用 `CONFIG_BACKLIGHT_KTZ8866=m`、`CONFIG_FB_SIMPLE=y`、`CONFIG_SM_DISPCC_8450=m`，由固件帧缓冲过渡到原生 DRM；未启用 Plymouth 的目标仍内置 KTZ8866。动画准备与 UFS 校验并行，在最终存储证明前等待准备结束；动画失败不跳过存储检查。
 - **压缩与驱动等待**：目标启用 `CONFIG_RD_ZSTD=y` 时用 Zstd，否则用 gzip；独立安装环境用 gzip。`deferred_probe_timeout=60` 允许等待根系统模块，依赖就绪即继续，不固定等待 60 秒。

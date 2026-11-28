@@ -109,7 +109,7 @@ index be2b31d97..7debe79bc 100644
  #define APM_MODULE_INSTANCE_ID		0x00000001
  #define PRM_MODULE_INSTANCE_ID		0x00000002
 diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
-index f9896f846..312ee69c5 100644
+index bc2c299fa..071f8ab9f 100644
 --- a/sound/soc/qcom/qdsp6/q6apm.c
 +++ b/sound/soc/qcom/qdsp6/q6apm.c
 @@ -12,6 +12,7 @@
@@ -168,10 +168,10 @@ index f9896f846..312ee69c5 100644
  }
  EXPORT_SYMBOL_GPL(q6apm_is_adsp_ready);
  
-@@ -889,9 +900,7 @@ static int apm_probe(gpr_device_t *gdev)
- 
+@@ -906,9 +917,7 @@ static int apm_probe(gpr_device_t *gdev)
  	idr_init(&apm->modules_idr);
  
+ 	dev_set_drvdata(dev, apm);
 -	g_apm = apm;
 -
 -	q6apm_get_apm_state(apm);
@@ -179,7 +179,7 @@ index f9896f846..312ee69c5 100644
  
  	ret = snd_soc_register_component(dev, &q6apm_audio_component, NULL, 0);
  	if (ret < 0) {
-@@ -900,14 +909,23 @@ static int apm_probe(gpr_device_t *gdev)
+@@ -917,15 +926,23 @@ static int apm_probe(gpr_device_t *gdev)
  	}
  
  	ret = of_platform_populate(dev->of_node, NULL, NULL, dev);
@@ -198,6 +198,7 @@ index f9896f846..312ee69c5 100644
  
  static void apm_remove(gpr_device_t *gdev)
  {
+-	g_apm = NULL;
 +	mutex_lock(&apm_ready_lock);
 +	if (g_apm == dev_get_drvdata(&gdev->dev))
 +		g_apm = NULL;
@@ -205,7 +206,7 @@ index f9896f846..312ee69c5 100644
  	of_platform_depopulate(&gdev->dev);
  	snd_soc_unregister_component(&gdev->dev);
  }
-@@ -921,6 +939,38 @@ struct audioreach_module *q6apm_find_module_by_mid(struct q6apm_graph *graph, ui
+@@ -939,6 +956,38 @@ struct audioreach_module *q6apm_find_module_by_mid(struct q6apm_graph *graph, ui
  
  }
  
@@ -244,9 +245,9 @@ index f9896f846..312ee69c5 100644
  static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
  {
  	gpr_device_t *gdev = priv;
-@@ -932,16 +982,11 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
- 	const struct gpr_hdr *hdr = &data->hdr;
- 	int graph_id, is_pos_buf;
+@@ -953,16 +1002,11 @@ static int apm_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+ 	if (!apm)
+ 		return 0;
  
 +	if (q6apm_state_response(apm, data))
 +		return 0;

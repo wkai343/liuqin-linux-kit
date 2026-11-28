@@ -102,7 +102,7 @@ index 3e4cf652b..c8c72ddf2 100644
  	u32					header_id;
  	u32					packet_id;
 diff --git a/drivers/media/platform/qcom/iris/iris_hfi_common.c b/drivers/media/platform/qcom/iris/iris_hfi_common.c
-index 8769ec61f..b04fdc034 100644
+index 42fc854d4..b04fdc034 100644
 --- a/drivers/media/platform/qcom/iris/iris_hfi_common.c
 +++ b/drivers/media/platform/qcom/iris/iris_hfi_common.c
 @@ -100,6 +100,7 @@ irqreturn_t iris_hfi_isr(int irq, void *data)
@@ -113,7 +113,7 @@ index 8769ec61f..b04fdc034 100644
  
  	if (!core)
  		return IRQ_NONE;
-@@ -107,11 +108,15 @@ irqreturn_t iris_hfi_isr_handler(int irq, void *data)
+@@ -107,12 +108,15 @@ irqreturn_t iris_hfi_isr_handler(int irq, void *data)
  	mutex_lock(&core->lock);
  	pm_runtime_mark_last_busy(core->dev);
  	iris_vpu_clear_interrupt(core);
@@ -122,9 +122,8 @@ index 8769ec61f..b04fdc034 100644
 +		core->wdt_irq_enable_pending = true;
  	mutex_unlock(&core->lock);
  
--	core->hfi_sys_ops->sys_hfi_response_handler(core);
-+	if (core->hfi_sys_ops)
-+		core->hfi_sys_ops->sys_hfi_response_handler(core);
+ 	if (core->hfi_sys_ops)
+ 		core->hfi_sys_ops->sys_hfi_response_handler(core);
  
 -	if (!iris_vpu_watchdog(core, core->intr_status))
 +	if (!wdt_irq)

@@ -1,5 +1,5 @@
 {
-  "kernel_source": "sources/linux-liuqin-7.3.4",
+  "kernel_source": "sources/linux-liuqin-7.3.6",
   "kernel_fragments": [
     "build/kernel/configs/custom-zram.config"
   ],
@@ -8,5 +8,5 @@
   "usb_manufacturer": "Xiaomi",
   "usb_product": "Pad 6 Pro",
   "rom_images": "inputs/roms/liuqin/OS2.0.6.0.VMYCNXM/images",
-  "package_version": "0.3.20"
+  "package_version": "0.3.22"
 }

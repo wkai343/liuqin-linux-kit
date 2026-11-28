@@ -37,6 +37,7 @@ struct device { struct qcom_geni_serial_port port; };
 #define geni_icc_set_bw(...) ((void)0)
 static bool console, console_suspend_enabled, opened, wake, guarded;
 static int depth, suspend_error, force_error, resume_error, startup_error, forced;
+static int console_resumes;
 static void disable_irq(int irq) { assert(irq == 17); depth++; }
 static void enable_irq(int irq) { assert(irq == 17 && depth > 0); depth--; }
 static int uart_suspend_port(void *drv, struct uart_port *p) {
@@ -54,6 +55,7 @@ static int uart_resume_port(void *drv, struct uart_port *p) {
 }
 static int pm_runtime_force_suspend(struct device *d) { forced++; return force_error; }
 static int pm_runtime_force_resume(struct device *d) { forced--; return resume_error; }
+static int pm_runtime_resume(struct device *d) { console_resumes++; return 1; }
 '''
     actual = '\n'.join(function(serial, name) for name in (
         'qcom_geni_serial_keep_active', 'qcom_geni_serial_suspend', 'qcom_geni_serial_resume'))
@@ -67,11 +69,12 @@ int main(void) {
         console = scope == 2;
         for (int state = 0; state < 8; state++) {
             opened = state & 1; wake = state & 2; console_suspend_enabled = state & 4;
-            depth = !opened; forced = 0;
+            depth = !opened; forced = console_resumes = 0;
             assert(!qcom_geni_serial_suspend(&dev));
             assert(depth == !opened + (opened && port->uport.suspended));
             assert(forced == !((guarded && wake) || (console && !console_suspend_enabled)));
             assert(!qcom_geni_serial_resume(&dev) && !port->uport.suspended);
+            assert(console_resumes == (console && console_suspend_enabled));
             assert(depth == !opened && !forced);
         }
     }
@@ -290,6 +293,11 @@ int main(void) {
 
 
 def display(source):
+    clocks = (source / 'drivers/clk/qcom/dispcc-sm8450.c').read_text()
+    # MDP preserves the bootloader scanout. The adjacent rotator uses normal parking.
+    for clock, ops in [('mdp', 'clk_rcg2_shared_no_init_park_ops'), ('rot', 'clk_rcg2_shared_ops')]:
+        declaration = clocks.split(f'static struct clk_rcg2 disp_cc_mdss_{clock}_clk_src = {{', 1)[1]
+        assert f'.ops = &{ops},' in declaration.split('\n};', 1)[0], clock
     directory = source / 'drivers/gpu/drm/msm/disp/dpu1'
     kms = (directory / 'dpu_kms.c').read_text()
     perf = function((directory / 'dpu_core_perf.c').read_text(), 'dpu_core_perf_crtc_update')
@@ -380,4 +388,4 @@ if __name__ == '__main__':
     write_report(['BT IRQ ownership, TTY wake, console, closed port and PM failures',
                   'WCN6855 HCI suspend with an idle, completing or stalled request',
                   'WCN6855 IBS power-off with pending wake, timers, late UART data and reopen',
-                  'DPU initial vote, retained rate, rebind and clock/OPP errors'], args.report)
+                  'MDP and rotator clock parking, DPU initial vote, retained rate, rebind and clock/OPP errors'], args.report)

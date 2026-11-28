@@ -11,7 +11,7 @@ Liuqin Linux Kit 衍生自 **yzddmr6** 的[xiaomipad-6pro-mainline](https://gith
 
 ## 内核与设备适配
 
-本项目将已有的 Liuqin 适配迁移到 Linux 7.3 系列，沿用 yzddmr6 的设备内核和 SM8450 主线社区的工作。Fedora 和原生 Rec 都从 kernel.org 的 Linux stable `v7.3.4` 构建，该版本基于 Torvalds 主线 `v7.3`。Rec 在公共补丁上增加维护专用配置和补丁。两套内核的来源锁分别是 `build/kernel/source.json` 和 `build/recovery/kernel/source.json`。[原设备内核](https://github.com/yzddmr6/linux-sm8450-liuqin) · [SM8450 主线](https://github.com/sm8450-mainline/linux)
+本项目将已有的 Liuqin 适配迁移到 Linux 7.3 系列，沿用 yzddmr6 的设备内核和 SM8450 主线社区的工作。Fedora 和原生 Rec 都从 kernel.org 的 Linux stable `v7.3.6` 构建，该版本基于 Torvalds 主线 `v7.3`。Rec 在公共补丁上增加维护专用配置和补丁。两套内核的来源锁分别是 `build/kernel/source.json` 和 `build/recovery/kernel/source.json`。[原设备内核](https://github.com/yzddmr6/linux-sm8450-liuqin) · [SM8450 主线](https://github.com/sm8450-mainline/linux)
 
 本机硬件行为对照小米公开源码和 M81 量产 ROM `OS2.0.6.0.VMYCNXM`。镜像校验值见 `shared/liuqin-rom-images.json`，相应补丁和来源声明记录原厂依据。Linux 适配沿用所修改文件的许可，保留原作者、SPDX 和评审记录。[来源声明](NOTICE)
 

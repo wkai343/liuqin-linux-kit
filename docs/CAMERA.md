@@ -222,6 +222,14 @@ IMX596 的像素尺寸和曝光/增益延迟已有原厂属性；软件 ISP 专�
 WirePlumber 连续十次停止/启动及故障后的图形回读已验证；此项不替代长期稳定性检查。
 服务反复无法退出时应同时保存 GPU、SMMU 与服务线程栈。
 
+### CCI 前摄主通道
+
+前置 IMX596 和前模组 EEPROM 共用 CCI0 的 master 0，后置 S5KJN1 与后模组 EEPROM 使用 master 1。后摄先启用控制器时，前总线的首次地址写入可能停在 WRITE，队尾的 REPORT 因此无法产生完成中断。传感器 ID 的寄存器指针是 `0x0016`；读取 EEPROM 从地址 `0x51` 写入偏移也会经过同一条队列。
+
+Liuqin 驱动在 CCI 上电后的首笔前总线事务前单独复位 master 0，并重新设置该主通道的时序。运行时挂起后，下一次使用会重新初始化。正常读写允许两路并发，局部复位时才等待另一主通道结束当前事务。队列超时会返回给调用者。原厂驱动也在已有客户端占用控制器时，单独初始化新启用的 master。[原厂 CCI 主通道初始化](https://github.com/MiCode/vendor_qcom_opensource_camera-kernel/blob/6c6099a85cb3154fc8a744c17b6b9f5fd361dea8/drivers/cam_sensor_module/cam_cci/cam_cci_soc.c#L25-L65)
+
+复测时保持后摄上电，分别在后摄 EEPROM 分块读取期间和后摄校准校验结束后加载前摄。两组都要核对前后摄校准服务的校验结果和实际出帧。定位超时应在复位前对照 `CUR_CMD`、`CUR_WORD_CNT`、REPORT 和两个主通道的中断增量。主机可用 `python3 tests/camera/camera-cci-powerup.py --kernel <已应用补丁的内核源码>` 检查首笔传输、共享复位应答、超时和重放行为。
+
 ## 前摄和对焦的适配边界
 
 前摄沿用 OS2.0.6.0.VMYCNXM 的 AAC 模组公共初始化与 2×2 合并模式：

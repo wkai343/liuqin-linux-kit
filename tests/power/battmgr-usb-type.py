@@ -64,7 +64,7 @@ static int service_error;
 #define mutex_unlock(l) ((void)0)
 static int qcom_battmgr_request_property(struct qcom_battmgr *b, int opcode, int prop, int value) {
     assert(opcode == BATTMGR_USB_PROPERTY_GET && !value);
-    assert(prop == (b->variant == QCOM_BATTMGR_SM8475 ? USB_ADAP_TYPE : USB_TYPE));
+    assert(prop == USB_ADAP_TYPE);
     if (!service_error) b->usb.usb_type = adapter;
     return service_error;
 }

@@ -12,7 +12,7 @@
 
 本地 `patches/` 回移上游的 xattr ABI 兼容修复，并应用到 ACL 携带的同一实现，使 attr/ACL 可配合 musl 与当前锁定的头文件编译；保留原作者及 LGPL 许可，补丁纳入摘要与对应源码归档。
 
-Rec 继续使用项目的 init、7.3.4 内核、静态 LVGL 和 adbd，分别构建。Buildroot 的 Linux headers 只用于编译用户态，不替换 Rec 内核。musl 运行库放在 `/lib`，加载器为 `/lib/ld-musl-aarch64.so.1`；静态 BusyBox 不依赖加载器。GNU coreutils 整包不进入镜像，`install` 使用 BusyBox 实现。
+Rec 继续使用项目的 init、7.3.6 内核、静态 LVGL 和 adbd，分别构建。Buildroot 的 Linux headers 只用于编译用户态，不替换 Rec 内核。musl 运行库放在 `/lib`，加载器为 `/lib/ld-musl-aarch64.so.1`；静态 BusyBox 不依赖加载器。GNU coreutils 整包不进入镜像，`install` 使用 BusyBox 实现。
 
 ## 构建
 

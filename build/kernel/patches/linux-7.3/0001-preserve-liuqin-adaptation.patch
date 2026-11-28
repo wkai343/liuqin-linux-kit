@@ -3728,39 +3728,6 @@ index 4025db23d1a..bb786a9d41d 100644
  		/* Update CAMCC PLL0 */
  		cam_cc_pll0.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID_OLE];
  		cam_cc_pll0_out_even.regs = clk_alpha_pll_regs[CLK_ALPHA_PLL_TYPE_LUCID_OLE];
-diff --git a/drivers/clk/qcom/clk-alpha-pll.c b/drivers/clk/qcom/clk-alpha-pll.c
-index f8313f9d0e3..60173b076cc 100644
---- a/drivers/clk/qcom/clk-alpha-pll.c
-+++ b/drivers/clk/qcom/clk-alpha-pll.c
-@@ -2373,6 +2373,15 @@ void clk_lucid_ole_pll_configure(struct clk_alpha_pll *pll, struct regmap *regma
- {
- 	u32 lval = config->l;
- 
-+	/*
-+	 * If the bootloader left the PLL enabled it's likely that there are
-+	 * RCGs that will lock up if we disable the PLL below.
-+	 */
-+	if (trion_pll_is_enabled(pll, regmap)) {
-+		pr_debug("Lucid Ole PLL is already enabled, skipping configuration\n");
-+		return;
-+	}
-+
- 	lval |= TRION_PLL_CAL_VAL << LUCID_EVO_PLL_CAL_L_VAL_SHIFT;
- 	lval |= TRION_PLL_CAL_VAL << LUCID_OLE_PLL_RINGOSC_CAL_L_VAL_SHIFT;
- 	clk_alpha_pll_write_config(regmap, PLL_L_VAL(pll), lval);
-diff --git a/drivers/clk/qcom/dispcc-sm8450.c b/drivers/clk/qcom/dispcc-sm8450.c
-index 3af120e54cd..c7e04bd315d 100644
---- a/drivers/clk/qcom/dispcc-sm8450.c
-+++ b/drivers/clk/qcom/dispcc-sm8450.c
-@@ -613,7 +613,7 @@ static struct clk_rcg2 disp_cc_mdss_mdp_clk_src = {
- 		.parent_data = disp_cc_parent_data_5,
- 		.num_parents = ARRAY_SIZE(disp_cc_parent_data_5),
- 		.flags = CLK_SET_RATE_PARENT,
--		.ops = &clk_rcg2_shared_ops,
-+		.ops = &clk_rcg2_shared_no_init_park_ops,
- 	},
- };
- 
 diff --git a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
 index 371ca1fe902..368aeb9b3f4 100644
 --- a/drivers/cpufreq/cpufreq-dt-platdev.c
@@ -14941,7 +14908,7 @@ index 00000000000..8519d9dd8b3
 +
 +#endif
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
-index 74626b35d9c..373f3b30b33 100644
+index 2c63adbc557..49b2894d0d8 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 +++ b/drivers/media/platform/qcom/iris/iris_platform_vpu3x.c
 @@ -13,11 +13,18 @@
@@ -14984,7 +14951,7 @@ index 74626b35d9c..373f3b30b33 100644
 + * firmware and the conservative capability clocks differ.
 + */
 +const struct iris_platform_data sm8450_data = {
-+	.firmware_desc_gen2 = &iris_vpu20_p4_gen2_desc,
++	.firmware_desc = &iris_vpu20_p4_gen2_desc,
 +	.vpu_ops = &iris_vpu3_ops,
 +	.icc_tbl = iris_icc_info_vpu3x,
 +	.icc_tbl_size = ARRAY_SIZE(iris_icc_info_vpu3x),
@@ -15014,7 +14981,7 @@ index 74626b35d9c..373f3b30b33 100644
 +};
 +
  const struct iris_platform_data sm8550_data = {
- 	.firmware_desc_gen2 = &iris_vpu30_p4_gen2_desc,
+ 	.firmware_desc = &iris_vpu30_p4_gen2_desc,
  	.vpu_ops = &iris_vpu3_ops,
 diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
 index e4acf4a74f9..488e137c8f6 100644
@@ -18819,7 +18786,7 @@ index 7e108982a58..7e1f587ce13 100644
  
  	return devm_of_platform_populate(&pdev->dev);
 diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
-index 7716eb9e1af..b807b9c9c6d 100644
+index 636d6f6acec..8b4e8d62e0e 100644
 --- a/drivers/power/supply/qcom_battmgr.c
 +++ b/drivers/power/supply/qcom_battmgr.c
 @@ -4,8 +4,13 @@
@@ -19702,16 +19669,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  		val->intval = battmgr->info.charge_count;
  		break;
  	case POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
-@@ -988,6 +1769,8 @@ static int qcom_battmgr_usb_sm8350_update(struct qcom_battmgr *battmgr,
- 		return -EINVAL;
- 
- 	prop = sm8350_usb_prop_map[psp];
-+	if (battmgr->variant == QCOM_BATTMGR_SM8475 && prop == USB_TYPE)
-+		prop = USB_ADAP_TYPE;
- 
- 	mutex_lock(&battmgr->lock);
- 	ret = qcom_battmgr_request_property(battmgr, BATTMGR_USB_PROPERTY_GET, prop, 0);
-@@ -1217,6 +2000,10 @@ static void qcom_battmgr_notification(struct qcom_battmgr *battmgr,
+@@ -1218,6 +1999,10 @@ static void qcom_battmgr_notification(struct qcom_battmgr *battmgr,
  	case NOTIF_WLS_PROPERTY:
  		power_supply_changed(battmgr->wls_psy);
  		break;
@@ -19722,7 +19680,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  	default:
  		dev_err(battmgr->dev, "unknown notification: %#x\n", notification);
  		break;
-@@ -1382,7 +2169,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
+@@ -1409,7 +2194,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
  	switch (opcode) {
  	case BATTMGR_BAT_PROPERTY_GET:
  		property = le32_to_cpu(resp->intval.property);
@@ -19731,7 +19689,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  			if (payload_len != sizeof(resp->strval)) {
  				dev_warn(battmgr->dev,
  					 "invalid payload length for BATT_MODEL_NAME request: %zd\n",
-@@ -1403,6 +2190,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
+@@ -1430,6 +2215,7 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
  			if (battmgr->error)
  				goto out_complete;
  		}
@@ -19739,18 +19697,8 @@ index 7716eb9e1af..b807b9c9c6d 100644
  
  		switch (property) {
  		case BATT_STATUS:
-@@ -1493,6 +2281,9 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
- 		battmgr->error = le32_to_cpu(resp->intval.result);
- 		if (battmgr->error)
- 			goto out_complete;
-+		if (battmgr->variant == QCOM_BATTMGR_SM8475 &&
-+		    property == USB_ADAP_TYPE)
-+			property = USB_TYPE;
- 
- 		switch (property) {
- 		case USB_ONLINE:
-@@ -1516,6 +2307,12 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
- 		case USB_TYPE:
+@@ -1543,6 +2329,12 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
+ 		case USB_ADAP_TYPE:
  			battmgr->usb.usb_type = le32_to_cpu(resp->intval.value);
  			break;
 +		case USB_REAL_TYPE:
@@ -19762,7 +19710,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  		default:
  			dev_warn(battmgr->dev, "unknown property %#x\n", property);
  			break;
-@@ -1569,11 +2366,112 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
+@@ -1596,11 +2388,112 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
  	complete(&battmgr->ack);
  }
  
@@ -19876,7 +19824,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  
  	if (opcode == BATTMGR_NOTIFICATION)
  		qcom_battmgr_notification(battmgr, data, len);
-@@ -1614,6 +2512,7 @@ static void qcom_battmgr_pdr_notify(void *priv, int state)
+@@ -1641,6 +2534,7 @@ static void qcom_battmgr_pdr_notify(void *priv, int state)
  static const struct of_device_id qcom_battmgr_of_variants[] = {
  	{ .compatible = "qcom,glymur-pmic-glink", .data = (void *)QCOM_BATTMGR_X1E80100 },
  	{ .compatible = "qcom,kaanapali-pmic-glink", .data = (void *)QCOM_BATTMGR_SM8550 },
@@ -19884,7 +19832,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  	{ .compatible = "qcom,sc8180x-pmic-glink", .data = (void *)QCOM_BATTMGR_SC8280XP },
  	{ .compatible = "qcom,sc8280xp-pmic-glink", .data = (void *)QCOM_BATTMGR_SC8280XP },
  	{ .compatible = "qcom,sm8550-pmic-glink", .data = (void *)QCOM_BATTMGR_SM8550 },
-@@ -1640,6 +2539,7 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
+@@ -1667,6 +2561,7 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
  		return -ENOMEM;
  
  	battmgr->dev = dev;
@@ -19892,7 +19840,7 @@ index 7716eb9e1af..b807b9c9c6d 100644
  
  	psy_cfg.drv_data = battmgr;
  	psy_cfg.fwnode = dev_fwnode(&adev->dev);
-@@ -1725,6 +2625,15 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
+@@ -1752,6 +2647,15 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
  
  	pmic_glink_client_register(battmgr->client);
  

@@ -16,7 +16,7 @@ shared/liuqin-rom-images.json records its image digests.
 Kernel
 ------
 
-Fedora and Recovery build Linux stable v7.3.4, based on Torvalds Linux v7.3,
+Fedora and Recovery build Linux stable v7.3.6, based on Torvalds Linux v7.3,
 from kernel.org with local Liuqin adaptations. The kernel's COPYING, LICENSES
 directory, file-level SPDX identifiers and original authorship are retained.
 Exact sources are recorded in build/kernel/source.json and

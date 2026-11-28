@@ -46,7 +46,7 @@ not supported by the current GUI.
 
 Kernel provenance is retained in the build records and native manifest.
 Dedicated Recovery kernel builds use pinned kernel.org sources plus local
-device adaptations. The 7.3.4 default reuses the desktop kernel's ordered
+device adaptations. The 7.3.6 default reuses the desktop kernel's ordered
 patch files with a separate maintenance config and Recovery-only changes.
 The earlier device fork remains attribution, not a build input.
 Builds embed their Recovery/shared source locks, exact config, all kernel and touch-module patches,

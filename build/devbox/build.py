@@ -21,11 +21,11 @@ from usb_identity import DEFAULTS as USB_DEFAULTS, settings as usb_settings
 EXAMPLE = PROJECT / 'build/devbox/build.example.json'
 DEFAULTS = {
     **USB_DEFAULTS,
-    'kernel_source': 'sources/linux-liuqin-7.3.4',
+    'kernel_source': 'sources/linux-liuqin-7.3.6',
     'kernel_fragments': ['build/kernel/configs/custom-zram.config'],
     'kernel_localversion': '-liuqin-custom',
     'jobs': 12,
-    'package_version': '0.3.20',
+    'package_version': '0.3.22',
 }
 CONFIG_KEYS = set(DEFAULTS) | {'rootfs_config', 'kernel_source_lock', 'kernel_config', 'rom_images'}
 BUILD_TARGETS = {'system': 'rootfs', 'kernel': 'kernel', 'modules': 'modules',
@@ -242,7 +242,7 @@ def test():
                      'power/charge-thermal-kernel.py', 'display/display-panel-resx.py', 'display/display-panel-power.py',
                      'kernel/kernel73-display-bt-pm.py',
                      'kernel/kernel73-ufs-dsi-rpc-gmu.py', 'audio/mdp-speaker-power.py', 'wireless/wcn6855-power.py',
-                     'audio/audio-recovery.py'):
+                     'audio/audio-recovery.py', 'camera/camera-cci-powerup.py'):
             run([shutil.which('python3'), 'tests/' + name, *source_args])
     else:
         print('内核完整源码回归未执行；设置 LIUQIN_KERNEL_SOURCE 为当前适配源码目录后重跑。')

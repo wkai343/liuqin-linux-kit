@@ -1,6 +1,6 @@
 # 原生 Rec 内核
 
-[Rec 来源清单](source.json)与[桌面内核清单](../../kernel/source.json)共用 kernel.org 7.3.4 的提交和公共补丁。[Rec 内核配置](7.3.4.config)、启动参数和专用补丁独立维护。CPU 功耗系数和两级 BWMON 来自公共设备树，Rec 内核将 BWMON 内置。桌面与 Rec 各自的验证范围见[设备树对照](../../../docs/DEVICE-TREE.md)。
+[Rec 来源清单](source.json)与[桌面内核清单](../../kernel/source.json)共用 kernel.org 7.3.6 的提交和公共补丁。[Rec 内核配置](7.3.6.config)、启动参数和专用补丁独立维护。CPU 功耗系数和两级 BWMON 来自公共设备树，Rec 内核将 BWMON 内置。桌面与 Rec 各自的验证范围见[设备树对照](../../../docs/DEVICE-TREE.md)。
 
 Rec 专用差异集中在 `patches/linux-7.3/`：内核补丁隔离 ABL 占位节点的供应依赖、固定 USB peripheral，并保留 PMIC 电池/充电服务；外部模块补丁仅应用到触控接管模块的构建副本，通知新版 NVT 驱动已有画面就绪。
 
