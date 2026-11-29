@@ -57,6 +57,11 @@ S5KJN1 通过媒体图的 ancillary link 关联 PM8350C 闪光灯，实体名为
 
 在 Kamoso 选中「内置后摄像头」，点击顶部闪光灯按钮，按「关闭 → 打开 → 自动 → 关闭」切换。
 「打开」在每张照片曝光时闪一次，连拍也是每张一次。「自动」在每张拍摄前测光，按需补光。
+这两档的后摄选帧和测光要求 4080×3060。默认 Fedora Plasma 镜像内置
+`liuqin-pipewire-libcamera`，会优先协商这个尺寸。预览时可用 `wpctl status` 找到后摄节点，
+用 `pw-cli enum-params <节点ID> Format` 核对实际尺寸。旧镜像若协商为 3840×2160，
+可补装此包，执行 `systemctl --user restart wireplumber.service` 并重新打开 Kamoso。
+见[默认拍照尺寸](LIBCAMERA.md#默认拍照尺寸)。
 首次使用默认关闭。升级和重新打开 Kamoso 时会沿用上次选择的档位。
 闪光灯按钮仅在后摄拍照时显示。需要闪光时请先关闭照片特效。
 
@@ -118,6 +123,25 @@ python3 tests/camera/kamoso-flash-pair.py --pids "$pid_a" "$pid_b" --directory "
 ```sh
 sudo sh -c 'cd /sys/class/leds/white:flash && echo 250000 > flash_brightness && echo 120000 > flash_timeout && echo 1 > flash_strobe && sleep 0.2 && echo 0 > flash_strobe'
 ```
+
+Plasma 系统托盘会显示「手电筒」图标。用鼠标中键点击图标可直接开关后置灯。
+左键点击或触摸点按图标会展开面板，面板中也有手电筒开关。
+图标的显示方式可在系统托盘设置中调整。也可在桌面的「添加小部件」中搜索「手电筒」。
+拖动亮度滑块可直接调光，0% 关灯，从 0% 向右拖即可点亮。用开关重新点亮时会恢复上次选定的非零亮度，
+初始为 25%（64/255）。组件通过当前桌面会话的 `systemd-logind` 设置亮度，
+并回读 LED 状态。
+
+Kamoso 在后摄「打开」或「自动」拍照前通过会话服务 `org.liuqin.Flashlight` 暂时接管灯。
+常亮灯会先熄灭，让相机在环境光下测光和按需补闪。拍完或取消时恢复之前的亮度。
+拍摄期间仍可拖动滑块或中键开关，托盘显示请求的亮度，中键也按这个亮度切换。
+相机释放灯后，最后一次操作决定实际亮度。闪光设为「关闭」时，手电筒保持常亮。
+
+在安装了 PyGObject 的 Fedora 系统上运行 `python3 tests/camera/kamoso-torch.py`，
+可在独立会话总线上验证亮度恢复、连续操作和相机异常退出后的处理。
+真机复核时，先将手电筒设为 25%，用后摄「打开」拍一张，确认照片保存后常亮灯恢复 25%。
+再在暗处使用「自动」，趁常亮灯熄灭测光时移动滑块或中键切换。拍摄期间可用
+`/usr/libexec/liuqin-flashlight get` 读取托盘请求值，用 `cat /sys/class/leds/white:flash/brightness`
+读取实际常亮值，拍完两者应一致。
 
 手电筒亮度使用 0–255。以下两条命令分别开启和关闭常亮。
 

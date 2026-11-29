@@ -458,8 +458,10 @@ class FedoraTests(unittest.TestCase):
         (obs/root_builder.fedora_obs.filename()).write_bytes(b'obs plugin')
         camera=self.work/'libcamera';(camera/'rpms').mkdir(parents=True)
         (camera/'manifest.json').write_text('{}')
+        spa=self.work/'spa';spa.mkdir()
         kamoso=self.work/'kamoso';kamoso.mkdir()
         for suffix in ('.aarch64.rpm','.src.rpm'):
+            (spa/(root_builder.fedora_pipewire_libcamera.nvr()+suffix)).write_bytes(b'spa')
             (kamoso/(root_builder.fedora_kamoso.nvr()+suffix)).write_bytes(b'kamoso')
         def stage(_name,_inputs,build,_artifacts):
             output=self.work/'stage';output.mkdir();build(output);return output
@@ -471,6 +473,7 @@ class FedoraTests(unittest.TestCase):
              patch.object(flow,'ffmpeg_rpms',return_value=ffmpeg), \
              patch.object(flow,'obs_v4l2_rpm',return_value=obs), \
              patch.object(flow,'libcamera_rpms',return_value=camera), \
+             patch.object(flow,'pipewire_libcamera_bundle',return_value=spa), \
              patch.object(flow,'kamoso_bundle',return_value=kamoso), \
              patch.object(flow,'stage',side_effect=stage),patch.object(flow,'target_action') as action:
             flow.apps()
@@ -478,9 +481,53 @@ class FedoraTests(unittest.TestCase):
         self.assertEqual(action.call_args.kwargs['ffmpeg_bundle'],ffmpeg)
         self.assertEqual(action.call_args.kwargs['obs_bundle'],obs)
         self.assertEqual(action.call_args.kwargs['kamoso_bundle'],kamoso)
+        self.assertEqual(action.call_args.kwargs['pipewire_libcamera_bundle'],spa)
         rpms=action.call_args.kwargs['rpms']
         self.assertEqual(sorted(p.name for p in rpms.iterdir()),['libclc22-spirv.rpm','liuqin-device.rpm','liuqin-fingerprint.rpm','liuqin-ksystemstats-gpu.rpm'])
         self.assertIn('Fedora 官方 plasma-setup 软件包',flow.plan()['steps'])
+
+    def test_pipewire_camera_plugin_build_uses_matching_libcamera_only_when_selected(self):
+        flow=object.__new__(FedoraFlow)
+        flow.recipe={'packages':['pipewire-plugin-libcamera']}
+        with patch('fedora_flow.download') as download:
+            self.assertIsNone(flow.pipewire_libcamera_bundle())
+            download.assert_not_called()
+        spa=root_builder.fedora_pipewire_libcamera
+        flow.recipe=json.loads((PROJECT/'build/rootfs/fedora-plasma.json').read_text())
+        self.assertIn(spa.NAME,flow.recipe['packages'])
+        self.assertTrue(root_builder.fedora_libcamera.selected({'packages':[spa.NAME]}))
+        flow.data={'jobs':2}
+        flow.refresh=None
+        source=self.work/'pipewire.tar.gz';source.touch()
+        base=self.work/'runtime.tar';base.touch()
+        camera=self.work/'libcamera';camera.mkdir();(camera/'manifest.json').touch()
+        def stage(name,inputs,build,artifacts):
+            self.assertEqual(name,'fedora-pipewire-libcamera')
+            self.assertEqual(inputs['libcamera_manifest'],root_builder.sha(camera/'manifest.json'))
+            self.assertEqual(inputs['recipe']['focus'],root_builder.sha(PROJECT/'build/kamoso/liuqin-camera-focus'))
+            self.assertEqual(set(artifacts),{'assembled/'+spa.nvr()+suffix for suffix in ('.aarch64.rpm','.src.rpm')})
+            build(self.work)
+            return self.work
+        with patch.object(flow,'pipewire_libcamera_archive',return_value=source), \
+             patch.object(flow,'target_runtime_root',return_value=base), \
+             patch.object(flow,'libcamera_rpms',return_value=camera), \
+             patch.object(flow,'stage',side_effect=stage),patch.object(flow,'target_action') as action:
+            self.assertEqual(flow.pipewire_libcamera_bundle(),self.work/'assembled')
+        action.assert_called_once_with('pipewire-libcamera',base,self.work/'assembled',
+                                      pipewire_libcamera_source=source,libcamera_bundle=camera,jobs=2)
+
+    def test_camera_image_rejects_a_wrong_rear_preference(self):
+        spa=root_builder.fedora_pipewire_libcamera
+        rule=self.work/spa.RULE
+        rule.parent.mkdir(parents=True)
+        original=(spa.RECIPE/spa.RULE.name).read_text()
+        self.assertIn('api.libcamera.preferred-size = "4080x3060"',original)
+        rule.write_text(original.replace('4080x3060','3840x2160'))
+        def chroot(root, command, **kwargs):
+            self.assertEqual(command,['rpm','-q',spa.NAME])
+            return subprocess.CompletedProcess(command,0,stdout=spa.nvr()+'.aarch64\n')
+        with self.assertRaisesRegex(ValueError,'尺寸规则'):
+            spa.check_image(self.work,chroot)
 
     def test_official_setup_installation_follows_first_boot_recipe(self):
         for enabled in (False,True):

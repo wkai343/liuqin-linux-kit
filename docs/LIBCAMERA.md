@@ -113,11 +113,15 @@ PipeWire 1.6.11 的 libcamera 插件在枚举离散尺寸时先公布最接近 6
 
 `liuqin-pipewire-libcamera` 提供单独的 SPA 插件。WirePlumber 从同一插件加载摄像头
 监视器、设备和视频源，共用一个 CameraManager。板级规则用 `api.libcamera.preferred-size` 为前摄指定 2592×1952、后摄指定 4080×3060。当该尺寸出现在当前像素格式的离散列表中，插件将它公布为首选。应用仍可显式请求前摄宽屏或后摄 4K 模式。
-源码包固定上游归档摘要，可用 Fedora 1.6.11-1 源码 RPM 中的同名归档构建。
+默认 Fedora Plasma 镜像会从固定 SHA256 的 PipeWire 源码归档构建此 RPM，
+使用同一镜像的 libcamera 开发包编译，并与 Fedora 的 `pipewire-plugin-libcamera` 一起安装。
+打包前会在 ARM64 rootfs 中加载独立插件并核对板级规则。对应源码 RPM 位于
+`/usr/share/licenses/liuqin-pipewire-libcamera/`。
 更新 PipeWire 摄像头后端时，应一并核对这个独立包的上游版本。
 见 [RPM 配方及规则](../build/pipewire-libcamera/)。
 
-安装该 RPM 后重启当前用户的 `wireplumber.service` 并重新打开 Snapshot。
+新镜像首次登录就会加载这些规则。在旧系统上补装该 RPM 后，执行
+`systemctl --user restart wireplumber.service` 并重新打开相机应用。
 用 `wpctl status -n` 找到前摄节点 ID。`pw-cli enum-params "$ID" EnumFormat` 的首项应为
 2592×1952，列表中应同时包含 2592×1472。切到前摄后，在预览运行时用
 `pw-cli enum-params "$ID" Format` 检查已协商尺寸，在 IMX596 子设备上用

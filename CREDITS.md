@@ -73,6 +73,10 @@ Rusticl 的 SPIR-V 内建函数使用 Karol Herbst 维护的
 等文件级许可。Khronos [OpenCL-CTS](https://github.com/KhronosGroup/OpenCL-CTS) 用于设备兼容性验证；
 测试源码和日志保存在忽略的 `out/` 目录，不作为项目自有实现或认证声明。
 
+Fedora 镜像的摄像头插件使用 PipeWire 的 SPA libcamera 后端。板级尺寸补丁修改了
+Collabora 和 Wim Taymans 贡献的 `libcamera-source.cpp`，沿用上游 MIT 许可。
+固定来源与补丁位于 `build/pipewire-libcamera/`，镜像随包保留上游 `COPYING` 和对应源码 RPM。
+
 视频用户态基于 Fedora 打包的 FFmpeg 与上游 V4L2 实现，固定 SRPM、补丁和来源见
 `build/ffmpeg/README.md`。保留 Fedora 的拆包与编解码器配置以及上游
 文件的作者和许可；镜像携带修订版 SRPM、配方与构建记录。

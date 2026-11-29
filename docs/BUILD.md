@@ -70,6 +70,10 @@ devbox run build -- --export-dir out/releases/my-fedora-build
 | `devbox run build -- --refresh` | 重新装配系统软件阶段，保留旧缓存 |
 | `devbox run help` / `devbox run test` | 查看入口说明 / 运行离线检查 |
 
+默认 Fedora Plasma 配方会同时构建 Kamoso 和 `liuqin-pipewire-libcamera`。后者使用镜像配套的
+libcamera 开发包编译，提供 Kamoso 后摄闪光拍照需要的 4080×3060 首选尺寸。
+见[拍照尺寸与验证方法](LIBCAMERA.md#默认拍照尺寸)。
+
 各构建目标自动补齐依赖。安装导出的配套文件：
 
 ```sh

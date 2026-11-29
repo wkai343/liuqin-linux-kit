@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "org.liuqin.flashlight",
+        "Name": "Flashlight",
+        "Name[zh_CN]": "手电筒",
+        "Description": "Switch the rear flashlight on or off and adjust its brightness",
+        "Description[zh_CN]": "开关后置手电筒并调节亮度",
+        "Icon": "flashlight-on",
+        "Category": "Utilities",
+        "EnabledByDefault": true,
+        "License": "MIT",
+        "Version": "1.4"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+set -eu
+
+brightness=/sys/class/leds/white:flash/brightness
+[ "$#" -gt 0 ] || set -- toggle 64
+case "$1" in
+    get) [ "$#" -eq 1 ] || exit 2; method=Get; shift ;;
+    set|toggle)
+        [ "$#" -eq 2 ] || exit 2
+        action=$1
+        level=$2
+        case "$level" in ''|*[!0-9]*|????*) exit 2 ;; esac
+        [ "$level" -le 255 ] || exit 2
+        method=Set
+        if [ "$action" = toggle ]; then
+            [ "$level" -gt 0 ] || exit 2
+            method=Toggle
+        fi
+        set -- u "$level" ;;
+    *) exit 2 ;;
+esac
+
+if [ -x /usr/libexec/liuqin-flashlight-service ]; then
+    result=$(busctl --user call org.liuqin.Flashlight /org/liuqin/Flashlight org.liuqin.Flashlight "$method" "$@")
+    printf '%s\n' "${result#u }"
+    exit 0
+fi
+
+# Custom desktops without the Kamoso package can still operate the torch.
+case "$method" in
+    Get) exec cat "$brightness" ;;
+    Toggle)
+        read -r current < "$brightness"
+        case "$current" in
+            0) ;;
+            ''|*[!0-9]*) exit 1 ;;
+            *) level=0 ;;
+        esac
+        ;;
+esac
+
+busctl --system call org.freedesktop.login1 /org/freedesktop/login1/session/auto \
+    org.freedesktop.login1.Session SetBrightness ssu leds white:flash "$level"
+cat "$brightness"

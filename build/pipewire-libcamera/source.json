@@ -1,0 +1,8 @@
+{
+  "url": "https://codeload.github.com/PipeWire/pipewire/tar.gz/refs/tags/1.6.11",
+  "archive": "pipewire-1.6.11.tar.gz",
+  "sha256": "f3f70c4af173cc93d05070a9d412efe3ef5889bdf4ac32298e2c0d9ae1350559",
+  "version": "1.6.11",
+  "release": "4",
+  "dist": "fc45"
+}

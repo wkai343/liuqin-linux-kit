@@ -1,0 +1,119 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Serialize the rear torch and camera flash within the Plasma session."""
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+NAME = 'org.liuqin.Flashlight'
+PATH = '/org/liuqin/Flashlight'
+LED = Path('/sys/class/leds/white:flash/brightness')
+INTERFACE = Gio.DBusNodeInfo.new_for_xml("""
+<node><interface name="org.liuqin.Flashlight">
+  <method name="Acquire"><arg name="torchWasOn" type="b" direction="out"/></method>
+  <method name="Release"/>
+  <method name="Get"><arg type="u" direction="out"/></method>
+  <method name="Set"><arg name="level" type="u" direction="in"/><arg type="u" direction="out"/></method>
+  <method name="Toggle"><arg name="remembered" type="u" direction="in"/><arg type="u" direction="out"/></method>
+</interface></node>""").interfaces[0]
+
+
+def brightness():
+    return int(LED.read_text())
+
+
+def write(level):
+    if brightness() != level:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        bus.call_sync('org.freedesktop.login1', '/org/freedesktop/login1/session/auto',
+                      'org.freedesktop.login1.Session', 'SetBrightness',
+                      GLib.Variant('(ssu)', ('leds', 'white:flash', level)), None,
+                      Gio.DBusCallFlags.NONE, 2000, None)
+        if brightness() != level:
+            raise OSError('Torch brightness did not reach the requested value')
+
+
+class Flashlight:
+    def __init__(self):
+        self.owner = None
+        self.desired = None
+        self.last_nonzero = 0
+        self.retry = 0
+
+    def restore(self):
+        if self.owner is None and self.desired is not None:
+            try:
+                write(self.desired)
+            except (GLib.Error, OSError, ValueError):
+                # Client disconnect can precede the kernel closing its V4L2 fd.
+                return GLib.SOURCE_CONTINUE
+            self.desired = None
+        self.retry = 0
+        return GLib.SOURCE_REMOVE
+
+    def release(self):
+        self.owner = None
+        if not self.retry and self.restore():
+            self.retry = GLib.timeout_add(200, self.restore)
+
+    def handle(self, connection, sender, path, interface, method, params, reply):
+        try:
+            if method == 'Acquire':
+                if self.owner is not None:
+                    raise ValueError('Camera flash already acquired')
+                current = brightness()
+                write(0)
+                if self.desired is None:
+                    self.desired = current
+                if self.desired:
+                    self.last_nonzero = self.desired
+                self.owner = sender
+                value = GLib.Variant('(b)', (bool(current),))
+            elif method == 'Release':
+                if self.owner != sender:
+                    raise ValueError('Camera does not own the flash')
+                self.release()
+                value = None
+            else:
+                level = self.desired if self.desired is not None else brightness()
+                if level:
+                    self.last_nonzero = level
+                if method in ('Set', 'Toggle'):
+                    requested, = params.unpack()
+                    if requested > 255 or (method == 'Toggle' and requested == 0):
+                        raise ValueError('Invalid torch brightness')
+                    if method == 'Toggle':
+                        requested = 0 if level else self.last_nonzero or requested
+                    if self.owner is None:
+                        write(requested)
+                        self.desired = None
+                    else:
+                        self.desired = requested
+                    level = requested
+                    if level:
+                        self.last_nonzero = level
+                value = GLib.Variant('(u)', (level,))
+            reply.return_value(value)
+        except (GLib.Error, OSError, ValueError) as error:
+            reply.return_dbus_error(NAME + '.Error', str(error))
+
+    def disconnected(self, connection, sender, path, interface, signal, params):
+        name, _, new = params.unpack()
+        if name == self.owner and not new:
+            self.release()
+
+
+def main():
+    loop = GLib.MainLoop()
+    service = Flashlight()
+    session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    session.register_object(PATH, INTERFACE, service.handle)
+    session.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged',
+                             '/org/freedesktop/DBus', None, Gio.DBusSignalFlags.NONE, service.disconnected)
+    Gio.bus_own_name_on_connection(session, NAME, Gio.BusNameOwnerFlags.NONE, None,
+                                   lambda *_: loop.quit())
+    loop.run()
+
+
+if __name__ == '__main__':
+    main()

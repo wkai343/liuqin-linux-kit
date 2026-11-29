@@ -22,7 +22,8 @@ def record():
 
 
 def selected(recipe):
-    return any(name.startswith('libcamera') or name in EXTRA_PACKAGES for name in recipe.get('packages', []))
+    return any(name.startswith('libcamera') or name in EXTRA_PACKAGES or name == 'liuqin-pipewire-libcamera'
+               for name in recipe.get('packages', []))
 
 
 def requested_extras(recipe):
@@ -144,27 +145,31 @@ def build(root, archive, output, jobs, chroot, dnf):
     (Path(output)/'build-packages.tsv').write_bytes(inventory)
 
 
-def stage(bundle, staging, *, development=False, extras=()):
-    """Validate before including libcamera in the desktop's single RPM transaction."""
-    manifest = validate(bundle)
+def stage(bundle, staging, *, runtime=PACKAGES, development=False, extras=()):
+    """Stage matching libcamera RPMs for a desktop or a plugin build root."""
+    validate(bundle)
     names = EXTRA_PACKAGES if development else extras
-    if not set(names).issubset(EXTRA_PACKAGES):
+    if not set(runtime).issubset(PACKAGES) or not set(names).issubset(EXTRA_PACKAGES):
         raise ValueError('Unknown libcamera subpackage')
-    for directory, files in [('rpms', manifest['rpms']), ('extra-rpms', filenames(record(), names).values())]:
-        for file in files:
+    for directory, packages in [('rpms', runtime), ('extra-rpms', names)]:
+        for file in filenames(record(), packages).values():
             target = staging/file
             if target.exists() or target.is_symlink():
                 raise ValueError('libcamera RPM 暂存路径重复：'+file)
             shutil.copyfile(Path(bundle)/directory/file, target)
 
 
-def check_installed(root, chroot, extras=()):
+def check_versions(root, chroot, packages):
     info = record()
-    actual = chroot(root, ['rpm', '-q', '--qf', QUERY, *PACKAGES, *extras],
+    actual = chroot(root, ['rpm', '-q', '--qf', QUERY, *packages],
                     capture_output=True, text=True).stdout.splitlines()
-    expected = ['\t'.join((name, '0:'+release(info), 'aarch64', '(none)')) for name in (*PACKAGES, *extras)]
+    expected = ['\t'.join((name, '0:'+release(info), 'aarch64', '(none)')) for name in packages]
     if sorted(actual) != sorted(expected):
         raise ValueError('镜像未安装完整的 libcamera 修订版运行库。')
+
+
+def check_installed(root, chroot, extras=()):
+    check_versions(root, chroot, (*PACKAGES, *extras))
     for name in ('usr/bin/cam', 'usr/lib64/libcamera.so.0.7.2',
                  'usr/lib64/gstreamer-1.0/libgstlibcamera.so',
                  'usr/lib64/libcamera/ipa/ipa_soft_simple.so'):

@@ -2,6 +2,7 @@
 """Build the desktop shutter integration from Fedora's Kamoso source RPM."""
 import fnmatch
 import json
+from pathlib import Path
 import tomllib
 import shutil
 
@@ -39,6 +40,9 @@ def check_image(root, chroot):
     installed = chroot(root, ['rpm', '-q', 'kamoso'], capture_output=True, text=True).stdout.strip()
     if installed != nvr() + '.aarch64':
         raise ValueError('桌面缺少后摄闪光版 Kamoso。')
+    for path in ('usr/libexec/liuqin-flashlight-service', 'usr/share/dbus-1/services/org.liuqin.Flashlight.service'):
+        if sha(root/path) != sha(RECIPE/Path(path).name):
+            raise ValueError('镜像中的手电筒与相机协调服务不匹配：'+path)
     locks = tomllib.loads((root/'etc/dnf/versionlock.toml').read_text())
     entries = [e for e in locks['packages'] if fnmatch.fnmatchcase('kamoso', e['name'])]
     condition = [{'key': 'evr', 'comparator': '=', 'value': nvr().removeprefix('kamoso-')}]

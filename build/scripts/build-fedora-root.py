@@ -20,6 +20,7 @@ from device_overlay import SENSOR_CLAIM_RULE, stage_sensor_policy
 from shell_defaults import check_skeleton, ensure as ensure_shell_defaults
 from splash_assets import install_themes
 import fedora_libcamera
+import fedora_pipewire_libcamera
 import fedora_kamoso
 import fedora_ffmpeg
 import fedora_obs
@@ -435,7 +436,7 @@ def configure(root, data, output):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=('runtime','apps','extract','sensors','kernel-files','stats','fingerprint','splash','charger','ffmpeg','obs-v4l2','libcamera','kamoso'))
+    parser.add_argument('action',choices=('runtime','apps','extract','sensors','kernel-files','stats','fingerprint','splash','charger','ffmpeg','obs-v4l2','libcamera','pipewire-libcamera','kamoso'))
     parser.add_argument('--archive',type=Path,required=True);parser.add_argument('--archive-sha256',required=True)
     parser.add_argument('--out',type=Path,required=True);parser.add_argument('--recipe',type=Path)
     parser.add_argument('--rpms',type=Path);parser.add_argument('--rom-sensors',type=Path)
@@ -446,6 +447,9 @@ def main():
     parser.add_argument('--libcamera-source',type=Path)
     parser.add_argument('--libcamera-bundle',type=Path)
     parser.add_argument('--require-libcamera',action='store_true')
+    parser.add_argument('--pipewire-libcamera-source',type=Path)
+    parser.add_argument('--pipewire-libcamera-bundle',type=Path)
+    parser.add_argument('--require-pipewire-libcamera',action='store_true')
     parser.add_argument('--ffmpeg-source',type=Path)
     parser.add_argument('--ffmpeg-bundle',type=Path)
     parser.add_argument('--require-ffmpeg',action='store_true')
@@ -507,6 +511,12 @@ def main():
         elif args.action=='libcamera':
             if not args.libcamera_source:parser.error('需要固定的 Fedora libcamera 源码包。')
             fedora_libcamera.build(root,args.libcamera_source,output,args.jobs,chroot,dnf);return
+        elif args.action=='pipewire-libcamera':
+            if not args.pipewire_libcamera_source or not args.libcamera_bundle:
+                parser.error('摄像头插件需要固定的 PipeWire 源码和配套 libcamera 构建包。')
+            fedora_pipewire_libcamera.build(root,args.pipewire_libcamera_source,args.libcamera_bundle,
+                                           output,args.jobs,chroot,dnf)
+            return
         elif args.action=='ffmpeg':
             if not args.ffmpeg_source:parser.error('需要固定的 Fedora FFmpeg 源码包。')
             fedora_ffmpeg.build(root,args.ffmpeg_source,output,args.jobs,chroot,dnf);return
@@ -541,6 +551,10 @@ def main():
                 shutil.copyfile(args.kamoso_bundle/name,staging/name)
             if args.action=='apps' and fedora_libcamera.selected(data):
                 fedora_libcamera.stage(args.libcamera_bundle,staging,extras=fedora_libcamera.requested_extras(data))
+            if args.action=='apps' and fedora_pipewire_libcamera.NAME in data['packages']:
+                if not args.pipewire_libcamera_bundle:parser.error('桌面配方需要 PipeWire 摄像头插件构建包。')
+                name=fedora_pipewire_libcamera.nvr()+'.aarch64.rpm'
+                shutil.copyfile(args.pipewire_libcamera_bundle/name,staging/name)
             if args.action=='apps' and fedora_ffmpeg.selected(data):
                 fedora_ffmpeg.stage(args.ffmpeg_bundle,staging)
             if args.action=='apps' and fedora_obs.selected(data):
@@ -568,6 +582,10 @@ def main():
                 if fedora_ffmpeg.selected(data):fedora_ffmpeg.configure(root,args.ffmpeg_bundle,chroot)
                 if fedora_obs.selected(data):fedora_obs.check_image(root,chroot)
                 if fedora_libcamera.selected(data):fedora_libcamera.configure(root,args.libcamera_bundle,chroot,fedora_libcamera.requested_extras(data))
+                if fedora_pipewire_libcamera.NAME in data['packages']:
+                    source=fedora_pipewire_libcamera.nvr()+'.src.rpm'
+                    shutil.copyfile(args.pipewire_libcamera_bundle/source,root/fedora_pipewire_libcamera.LICENSE_DIR/source)
+                    fedora_pipewire_libcamera.check_image(root,chroot)
                 check_desktop_runtime(root,first_boot_setup=data['first_boot_setup'])
             elif args.require_ffmpeg or (root/fedora_ffmpeg.LICENSE_DIR).exists():
                 fedora_ffmpeg.check_image(root,chroot)
@@ -575,6 +593,8 @@ def main():
                 fedora_kamoso.check_image(root,chroot)
             if args.action=='kernel-files' and (args.require_libcamera or (root/fedora_libcamera.LICENSE_DIR).exists()):
                 fedora_libcamera.check_image(root,chroot)
+            if args.action=='kernel-files' and (args.require_pipewire_libcamera or (root/fedora_pipewire_libcamera.LICENSE_DIR).exists()):
+                fedora_pipewire_libcamera.check_image(root,chroot)
             if args.action=='kernel-files' and (args.require_obs or (root/fedora_obs.LICENSE).exists()):
                 fedora_obs.check_image(root,chroot)
         inventory=chroot(root,['rpm','-qa','--qf','%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n'],capture_output=True).stdout

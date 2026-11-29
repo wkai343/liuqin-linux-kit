@@ -1,0 +1,126 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -26,7 +26,7 @@
+ 
+ option(BUILD_DOC "Whether to build the documentation" ON)
+ 
+-find_package(Qt6 NO_MODULE REQUIRED COMPONENTS Core Gui Widgets Quick Concurrent)
++find_package(Qt6 NO_MODULE REQUIRED COMPONENTS Core Gui Widgets Quick Concurrent DBus)
+ find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS Config KIO I18n Purpose Notifications)
+ 
+ if (BUILD_DOC)
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -23,7 +23,7 @@
+ 
+ kconfig_add_kcfg_files(kamoso kamosoSettings.kcfgc GENERATE_MOC)
+ target_link_libraries(kamoso
+-    Qt::Concurrent Qt::Core Qt::Gui Qt::Widgets Qt::Quick
++    Qt::DBus Qt::Concurrent Qt::Core Qt::Gui Qt::Widgets Qt::Quick
+     KF6::KIOFileWidgets KF6::ConfigGui KF6::I18n KF6::Notifications
+     PkgConfig::GStreamerVideo PkgConfig::GStreamerPbutils PkgConfig::GStreamer
+ )
+--- a/src/video/rearflash.h
++++ b/src/video/rearflash.h
+@@ -39,6 +39,7 @@
+     void tryCapture();
+     void captureLocked(GstPipeline *pipeline, GstElement *filter, const QUrl &destination);
+     QLockFile m_shutterLock;
++    bool m_ownsTorch = false;
+     QTimer m_retry;
+     QDeadlineTimer m_queueDeadline;
+     std::function<void()> m_pendingCapture;
+--- a/src/video/rearflash.cpp
++++ b/src/video/rearflash.cpp
+@@ -4,6 +4,9 @@
+ 
+ #include <KIO/CopyJob>
+ #include <KLocalizedString>
++#include <QDBusConnection>
++#include <QDBusMessage>
++#include <QDBusReply>
+ #include <QDir>
+ #include <QLoggingCategory>
+ #include <QSaveFile>
+@@ -175,6 +178,12 @@
+ }
+ 
+ namespace {
++QDBusMessage torchRequest(const QString &method)
++{
++    const QString service = QStringLiteral("org.liuqin.Flashlight");
++    return QDBusMessage::createMethodCall(service, QStringLiteral("/org/liuqin/Flashlight"), service, method);
++}
++
+ QString recoveryPath()
+ {
+     return QDir(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation))
+@@ -342,6 +351,14 @@
+         control(m_led.handle(), V4L2_CID_FLASH_LED_MODE, V4L2_FLASH_LED_MODE_NONE);
+         m_led.close();
+     }
++    // Close the V4L2 device before logind restores the requested torch level.
++    if (m_ownsTorch) {
++        const QDBusReply<void> reply = QDBusConnection::sessionBus().call(
++            torchRequest(QStringLiteral("Release")), QDBus::Block, 3000);
++        if (!reply.isValid())
++            qCWarning(flashLog) << "Could not release torch" << reply.error();
++        m_ownsTorch = false;
++    }
+     if (m_shutterLock.isLocked())
+         m_shutterLock.unlock();
+     if (waiting)
+@@ -379,6 +396,22 @@
+     if (!m_pendingCapture)
+         return;
+     if (m_shutterLock.isLocked() || m_shutterLock.tryLock(0)) {
++        // Automatic metering and the subsequent strobe share one reservation.
++        if (!m_ownsTorch) {
++            const QDBusReply<bool> reply = QDBusConnection::sessionBus().call(
++                torchRequest(QStringLiteral("Acquire")), QDBus::Block, 3000);
++            if (!reply.isValid()) {
++                qCWarning(flashLog) << "Could not reserve torch" << reply.error();
++                // A timed-out request may still be delivered on this connection.
++                QDBusConnection::sessionBus().send(torchRequest(QStringLiteral("Release")));
++                cancel();
++                Q_EMIT failed(i18n("Could not acquire the rear flash. Try again."));
++                return;
++            }
++            m_ownsTorch = true;
++            if (reply.value())
++                m_meterAfter = std::max(m_meterAfter, QDeadlineTimer(800, Qt::PreciseTimer));
++        }
+         auto start = std::exchange(m_pendingCapture, nullptr);
+         start();
+         Q_EMIT busyChanged();
+@@ -422,25 +455,29 @@
+     m_watcher = new QFutureWatcher<QByteArray>(this);
+     connect(m_watcher, &QFutureWatcher<QByteArray>::finished, this, [this, destination] {
+         QByteArray jpeg = m_watcher->result();
+-        cancel();
+         if (jpeg.isEmpty()) {
++            cancel();
+             Q_EMIT failed(i18n("No complete flash frame was captured. Try again."));
+             return;
+         }
+         if (destination.isLocalFile()) {
+             QSaveFile file(destination.toLocalFile());
+             if (!file.open(QIODevice::WriteOnly) || file.write(jpeg) != jpeg.size() || !file.commit()) {
++                cancel();
+                 qCWarning(flashLog) << "Could not save flash JPEG" << file.errorString();
+                 Q_EMIT failed(file.errorString());
+                 return;
+             }
++            cancel();
+             Q_EMIT saved(destination.toLocalFile());
+         } else {
+             auto temp = std::make_shared<QTemporaryFile>();
+             if (!temp->open() || temp->write(jpeg) != jpeg.size() || !temp->flush()) {
++                cancel();
+                 Q_EMIT failed(temp->errorString());
+                 return;
+             }
++            cancel();
+             auto job = KIO::copy(QUrl::fromLocalFile(temp->fileName()), destination);
+             connect(job, &KJob::result, this, [this, job, destination, temp] {
+                 if (job->error())

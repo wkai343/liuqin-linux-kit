@@ -13,6 +13,7 @@ import mesa_libclc
 import fedora_ffmpeg
 import fedora_obs
 import fedora_libcamera
+import fedora_pipewire_libcamera
 import fedora_kamoso
 
 
@@ -201,6 +202,28 @@ class FedoraFlow(Flow):
             build,['assembled/rpms','assembled/extra-rpms','assembled/manifest.json','assembled/build-packages.tsv',
                    'assembled/'+fedora_libcamera.source_filename(fedora_libcamera.record())])/'assembled'
 
+    def pipewire_libcamera_archive(self):
+        if fedora_pipewire_libcamera.NAME not in self.recipe['packages']:
+            return None
+        info = fedora_pipewire_libcamera.record()
+        return download(info['url'], PROJECT/'inputs/pipewire-libcamera'/info['archive'], info['sha256'])
+
+    def pipewire_libcamera_bundle(self):
+        source = self.pipewire_libcamera_archive()
+        if source is None:
+            return None
+        base = self.target_runtime_root()
+        camera = self.libcamera_rpms()
+        name = fedora_pipewire_libcamera.nvr()
+        def build(out):
+            self.target_action('pipewire-libcamera', base, out/'assembled',
+                pipewire_libcamera_source=source, libcamera_bundle=camera, jobs=self.data.get('jobs', 12))
+        return self.stage('fedora-pipewire-libcamera', dict(base=sha(base), source=sha(source),
+            recipe=fedora_pipewire_libcamera.inputs(), libcamera_manifest=sha(camera/'manifest.json'),
+            libcamera_installer=sha(PROJECT/'build/lib/fedora_libcamera.py'),
+            root_builder=root_builder_inputs(), refresh=self.refresh), build,
+            ['assembled/'+name+'.aarch64.rpm', 'assembled/'+name+'.src.rpm'])/'assembled'
+
     def obs_v4l2_rpm(self, *, force=False):
         if not force and not fedora_obs.selected(self.recipe):return None
         archive=self.target_runtime_root();ffmpeg=self.ffmpeg_rpms(force=force)
@@ -238,6 +261,7 @@ class FedoraFlow(Flow):
         archive=self.target_runtime_root();devices=self.device_rpms();stats=self.stats_rpm();fingerprint=self.fingerprint_rpm()
         libclc=self.libclc_rpm();ffmpeg=self.ffmpeg_rpms();obs=self.obs_v4l2_rpm()
         camera=self.libcamera_rpms()
+        spa=self.pipewire_libcamera_bundle()
         kamoso=self.kamoso_bundle()
         inputs=dict(base=sha(archive),rpms=tree_identity(devices),recipe=self.recipe,
             builder=root_builder_inputs(),
@@ -265,6 +289,11 @@ class FedoraFlow(Flow):
             inputs['libcamera_manifest']=sha(camera/'manifest.json')
             inputs['libcamera_bundle']=tree_identity(camera/'rpms')
             inputs['libcamera_installer']=sha(PROJECT/'build/lib/fedora_libcamera.py')
+        if spa:
+            name=fedora_pipewire_libcamera.nvr()
+            inputs['pipewire_libcamera_rpm']=sha(spa/(name+'.aarch64.rpm'))
+            inputs['pipewire_libcamera_source']=sha(spa/(name+'.src.rpm'))
+            inputs['pipewire_libcamera_installer']=fedora_pipewire_libcamera.inputs()
         if obs:
             inputs['obs_manifest']=sha(obs/'manifest.json')
             inputs['obs_rpm']=sha(obs/fedora_obs.filename())
@@ -291,6 +320,7 @@ class FedoraFlow(Flow):
             options=dict(ffmpeg_bundle=ffmpeg) if ffmpeg else {}
             if obs:options['obs_bundle']=obs
             if camera:options['libcamera_bundle']=camera
+            if spa:options['pipewire_libcamera_bundle']=spa
             if kamoso:options['kamoso_bundle']=kamoso
             self.target_action('apps',archive,out/'assembled',recipe=recipe,rpms=rpms,**options)
         artifacts=['assembled/root.tar.gz','assembled/packages.tsv']
@@ -315,7 +345,8 @@ class FedoraFlow(Flow):
         def build(out):
             self.target_action('kernel-files',apps/'root.tar.gz',out/'assembled',rpms=rpms,
                 require_ffmpeg=fedora_ffmpeg.selected(self.recipe),require_obs=fedora_obs.selected(self.recipe),
-                require_libcamera=fedora_libcamera.selected(self.recipe))
+                require_libcamera=fedora_libcamera.selected(self.recipe),
+                require_pipewire_libcamera=fedora_pipewire_libcamera.NAME in self.recipe['packages'])
             self.run([sys.executable,'build/scripts/extract-liuqin-fingerprint-firmware.py',
                 '--image',str(firmware),'--root',str(out/'assembled/rootfs')],root=True)
             self.run([sys.executable,'build/scripts/pack-liuqin-rootfs.py','--root',str(out/'assembled/rootfs'),

@@ -126,6 +126,13 @@ class LibcameraTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '开发包集合'):
             libcamera.validate(bundle)
 
+    def test_plugin_build_stages_only_the_library_and_matching_headers(self):
+        staging = self.work/'plugin-dependencies'
+        staging.mkdir()
+        libcamera.stage(self.bundle, staging, runtime=('libcamera',), extras=('libcamera-devel',))
+        self.assertEqual({p.name for p in staging.iterdir()},
+                         set(libcamera.filenames(self.info, ('libcamera', 'libcamera-devel')).values()))
+
     def test_missing_tampered_extra_and_symlinked_packages_stop_before_staging(self):
         for fault in ('missing', 'tampered', 'extra', 'symlink', 'source'):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory(dir=self.work) as temp:

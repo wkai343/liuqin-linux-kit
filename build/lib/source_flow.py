@@ -259,6 +259,7 @@ def execute(data,action,run,*,refresh=False,configure_only=False,export_dir=None
         if action=='prepare':
             flow.tools();flow.kernel_source()
             flow.target_base();flow.stats_archive();flow.ffmpeg_archive();flow.libcamera_archive();flow.kamoso_archive()
+            flow.pipewire_libcamera_archive()
             return
         if action=='kernel' and configure_only:
             source,commit=flow.kernel_source()
