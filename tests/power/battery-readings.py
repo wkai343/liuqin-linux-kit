@@ -99,7 +99,9 @@ def check_units(args):
 def check_cache(args):
     source=(args.source/'drivers/power/supply/qcom_battmgr.c').read_text()
     mapping=re.search(r'^static const u8 sm8350_bat_prop_map\[\] = \{.*?^\};',source,re.M|re.S)[0]
-    props=sorted(set(re.findall(r'POWER_SUPPLY_PROP_[A-Z_]+',mapping)))
+    board_props = re.search(r'^static const enum power_supply_property sm8475_bat_props\[\] = \{.*?^\};', source, re.M | re.S)[0]
+    assert 'POWER_SUPPLY_PROP_CHARGE_NOW,' in board_props, 'charge_now missing from SM8475 battery'
+    props=sorted(set(re.findall(r'POWER_SUPPLY_PROP_[A-Z_]+',mapping + board_props)))
     definitions='\n'.join(re.findall(r'^#define BATT_[A-Z_]+\s+\d+\s*$',source,re.M))
     code=r'''
 #include <assert.h>
@@ -118,19 +120,45 @@ struct qcom_battmgr_cached_property { union power_supply_propval value;bool vali
 struct qcom_battmgr { int variant,state_lock;struct qcom_battmgr_cached_property bat_cache[BATT_CHG_CTRL_END_THR+1]; };
 struct power_supply { struct qcom_battmgr *data; };
 static struct qcom_battmgr *power_supply_get_drvdata(struct power_supply *p) { return p->data; }
+static int qcom_battmgr_thermal_get(struct qcom_battmgr *b, unsigned long *level) {
+ (void)b; (void)level; return -EINVAL;
+}
+static enum power_supply_property live_property;
 static int live_error;
 static union power_supply_propval live_value;
 static int qcom_battmgr_bat_get_live_property(struct power_supply *p,enum power_supply_property prop,union power_supply_propval *v) {
- (void)p;(void)prop;if(!live_error)*v=live_value;return live_error;
+ (void)p;live_property=prop;if(!live_error)*v=live_value;return live_error;
 }
 '''
     code+=function(source,'qcom_battmgr_bat_get_property')
+    code+=function(source,'qcom_battmgr_sm8475_bat_get')
     code+=r'''
 int main(void) {
  struct qcom_battmgr b={.variant=QCOM_BATTMGR_SM8475};struct power_supply p={&b};
  union power_supply_propval v={.intval=123};
  int faults[]={-EAGAIN,-EBUSY,-ETIMEDOUT,-ECONNRESET,-ENETRESET,-ENOTCONN,-ENODEV,-EIO};
  live_error=-EAGAIN;
+ assert(qcom_battmgr_sm8475_bat_get(&p, POWER_SUPPLY_PROP_CHARGE_NOW, &v) == -EAGAIN);
+ assert(live_property == POWER_SUPPLY_PROP_CHARGE_COUNTER && v.intval == 123);
+
+ /* Either sysfs property can supply the last good reading for the other. */
+ live_error = 0;
+ live_value.intval = 5542000;
+ assert(!qcom_battmgr_sm8475_bat_get(&p, POWER_SUPPLY_PROP_CHARGE_NOW, &v) && v.intval == 5542000);
+ assert(live_property == POWER_SUPPLY_PROP_CHARGE_COUNTER);
+ live_error = -ETIMEDOUT;
+ v.intval = -1;
+ assert(!qcom_battmgr_sm8475_bat_get(&p, POWER_SUPPLY_PROP_CHARGE_COUNTER, &v) && v.intval == 5542000);
+ live_error = 0;
+ live_value.intval = 0;
+ assert(!qcom_battmgr_sm8475_bat_get(&p, POWER_SUPPLY_PROP_CHARGE_COUNTER, &v));
+ live_error = -EAGAIN;
+ v.intval = -1;
+ assert(!qcom_battmgr_sm8475_bat_get(&p, POWER_SUPPLY_PROP_CHARGE_NOW, &v) && v.intval == 0);
+ live_error = -ERANGE;
+ assert(qcom_battmgr_sm8475_bat_get(&p, POWER_SUPPLY_PROP_CHARGE_NOW, &v) == -ERANGE);
+
+ live_error=-EAGAIN;v.intval=123;
  assert(qcom_battmgr_bat_get_property(&p,POWER_SUPPLY_PROP_CAPACITY,&v)==-EAGAIN && v.intval==123);
  /* A true empty battery stays empty; a real low reading is not hidden. */
  for(int percent=0;percent<=100;percent++) {
@@ -167,7 +195,8 @@ int main(void) {
 '''
     run_c(code, cc=args.cc)
     result={'status':'PASS','actual_kernel_functions_executed':True,'percentages_tested':101,
-            'transport_faults_tested':8,'no_initial_fake_reading':True,'status_unknown_when_cached':True,
+            'transport_faults_tested':8,'charge_now_shares_counter_and_cache':True,
+            'no_initial_fake_reading':True,'status_unknown_when_cached':True,
             'fresh_reading_replaces_cache':True,'real_low_battery_retained':True,'format_and_control_errors_preserved':True}
     return result
 

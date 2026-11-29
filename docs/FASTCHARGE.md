@@ -45,6 +45,10 @@
 
 ## 电量刷新
 
+Liuqin 的 `qcom-battmgr-bat` 通过 `charge_now` 和 `charge_counter` 提供剩余电量（µAh）。
+两者读取同一个 M81 电量计数器，将固件的 mAh 乘以 1000，并共用最近一次有效读数。
+`capacity` 单独提供固件报告的百分比。
+
 M81 充电固件需要主机周期读取小米扩展属性 `XM_THERMAL_TEMP`（编号 86），
 以触发电量计快照更新。原厂 `qti_battery_charger_main_m81.ko` 每隔 10/20 秒执行此读取，
 原厂温度读取路径也使用它。仅查询标准 `capacity`、`charge_counter`、`temp` 属性时，

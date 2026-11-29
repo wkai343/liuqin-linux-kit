@@ -5,7 +5,7 @@
   "repo": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "tag": "v7.3.6",
   "commit": "1a0388846138eda9f6eb4258ff227a223afc2f52",
-  "expected_source_tree": "a1173204d1ff684f0e96717b8e17698bdd956fe6",
+  "expected_source_tree": "d69eaa3ed0808f0aafaecd4feacc30687bd0e685",
   "config": {
     "path": "build/recovery/kernel/7.3.6.config",
     "sha256": "bd15037058e40891139f0f2c429213084e64b967238be3d5cb28684ab76d408a"
@@ -265,7 +265,7 @@
     },
     {
       "path": "build/kernel/patches/linux-7.3/0078-liuqin-charging-thermal-interfaces.patch",
-      "sha256": "60cf03eabf4f3ac0e31ff20d39ca983b191652bcd66d8a49c87a6473357c6025"
+      "sha256": "0767f120b51f5579f8a6d05935786fb56130e244e5c13d4cfbac69383c78cf26"
     },
     {
       "path": "build/kernel/patches/linux-7.3/0079-liuqin-retain-charger-log-transport.patch",
@@ -451,7 +451,7 @@
   "build_timestamp": "2026-11-23T08:44:24+01:00",
   "shared_kernel": {
     "path": "build/kernel/source.json",
-    "sha256": "a720c4721048d95ee1f46ddc3a3ed9349a88e51991402b58b02a0e28e9e92f77"
+    "sha256": "c54362b63ae4a0147eeff80d4f4ec738c8e42ebb39850ee070e26b02d03b6e26"
   },
   "touch_patches": [
     {

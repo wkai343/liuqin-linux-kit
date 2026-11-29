@@ -3,7 +3,8 @@ Subject: [PATCH] power: supply: expose M81 thermal levels and board thermistors
 
 Use the shipping M81 level protocol and strict property acknowledgments.
 Restore acknowledged votes across service generations and expose the OEM
-ADC7 board channels to host thermal policy.
+ADC7 board channels to host thermal policy. Expose the M81 remaining-charge
+counter through the standard charge_now battery property as well.
 
 diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
 --- a/drivers/power/supply/qcom_battmgr.c
@@ -212,7 +213,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	&dev_attr_raw_xm_cc_orientation.attr,
  	&dev_attr_raw_usb_real_type.attr,
  	&dev_attr_raw_xm_authentic.attr,
-@@ -1744,6 +1910,84 @@
+@@ -1744,6 +1910,89 @@
  	.get_property = qcom_battmgr_bat_get_property,
  };
  
@@ -222,6 +223,10 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
 +{
 +	unsigned long level;
 +	int ret;
++
++	/* M81 reports remaining charge through the charge counter. */
++	if (psp == POWER_SUPPLY_PROP_CHARGE_NOW)
++		psp = POWER_SUPPLY_PROP_CHARGE_COUNTER;
 +
 +	if (psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT_MAX) {
 +		val->intval = 15;
@@ -272,6 +277,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
 +	POWER_SUPPLY_PROP_CURRENT_NOW,
 +	POWER_SUPPLY_PROP_TEMP,
 +	POWER_SUPPLY_PROP_TECHNOLOGY,
++	POWER_SUPPLY_PROP_CHARGE_NOW,
 +	POWER_SUPPLY_PROP_CHARGE_COUNTER,
 +	POWER_SUPPLY_PROP_CYCLE_COUNT,
 +	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
@@ -297,7 +303,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  static const enum power_supply_property sm8550_bat_props[] = {
  	POWER_SUPPLY_PROP_STATUS,
  	POWER_SUPPLY_PROP_HEALTH,
-@@ -1926,12 +2170,60 @@
+@@ -1926,12 +2175,60 @@
  	POWER_SUPPLY_PROP_USB_TYPE,
  };
  
@@ -358,7 +364,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	.usb_types = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
  		     BIT(POWER_SUPPLY_USB_TYPE_SDP)     |
  		     BIT(POWER_SUPPLY_USB_TYPE_DCP)     |
-@@ -2541,6 +2833,23 @@
+@@ -2541,6 +2838,23 @@
  	return true;
  }
  
@@ -382,7 +388,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  static void qcom_battmgr_callback(const void *data, size_t len, void *priv)
  {
  	const struct pmic_glink_hdr *hdr = data;
-@@ -2554,6 +2863,16 @@
+@@ -2554,6 +2868,16 @@
  	}
  
  	opcode = le32_to_cpu(hdr->opcode);
@@ -399,7 +405,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	xm_active = smp_load_acquire(&battmgr->xm.active); /* pairs with request publish */
  
  	/* Do this before the generic callback, whose old completion is broad. */
-@@ -2595,6 +2914,7 @@
+@@ -2595,6 +2919,7 @@
  	int ret;
  
  	if (READ_ONCE(battmgr->service_up)) {
@@ -407,7 +413,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  		ret = qcom_battmgr_xm_get(battmgr, XM_THERMAL_TEMP, &temperature);
  		if (ret)
  			dev_dbg(battmgr->dev, "fuel-gauge refresh failed: %d\n", ret);
-@@ -2823,6 +3143,8 @@
+@@ -2823,6 +3148,8 @@
  	} else {
  		if (battmgr->variant == QCOM_BATTMGR_SM8550)
  			psy_desc = &sm8550_bat_psy_desc;
@@ -416,7 +422,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  		else
  			psy_desc = &sm8350_bat_psy_desc;
  
-@@ -2877,6 +3199,7 @@
+@@ -2877,6 +3204,7 @@
  	pmic_glink_client_register(battmgr->client);
  
  	if (battmgr->variant == QCOM_BATTMGR_SM8475) {
@@ -424,7 +430,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  		int ret;
  
  		ret = devm_device_add_group(dev, &qcom_battmgr_raw_group);
-@@ -2886,6 +3209,10 @@
+@@ -2886,6 +3214,10 @@
  		if (ret)
  			return ret;
  
