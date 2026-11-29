@@ -67,11 +67,29 @@ class KernelIdentityTests(unittest.TestCase):
   self.assertFalse((payload/'var/lib/fprint').exists())
   self.assertFalse((payload/'etc/passwd').exists())
   self.assertFalse((payload/'usr/share/applications').exists())
+  lookup=payload/'usr/lib/firmware'
+  names={'fpcliu.mdt', *(f'fpcliu.b{i:02d}' for i in range(9))}
+  self.assertEqual({entry.name for entry in lookup.iterdir()},names)
+  for name in names:
+   link=lookup/name
+   self.assertTrue(link.is_symlink())
+   self.assertFalse(link.readlink().is_absolute())
+   self.assertEqual(link.resolve(),runtime/'firmware'/name)
+   self.assertFalse(link.exists())  # The standalone RPM ships no OEM bytes.
   unit=(payload/'usr/lib/systemd/system/liuqin-fpc-stable-module.service').read_text()
   self.assertIn('After=display-manager.service iio-sensor-proxy.service',unit)
   self.assertNotIn('NetworkManager',unit)
   self.assertNotIn('ssh',unit)
-  self.assertIn('UMask=0077',(payload/'etc/systemd/system/fprintd.service.d/60-liuqin-fpc-oem.conf').read_text())
+  dropin=(payload/'etc/systemd/system/fprintd.service.d/60-liuqin-fpc-oem.conf').read_text()
+  self.assertIn('UMask=0077',dropin)
+  self.assertEqual([line for line in dropin.splitlines() if 'firmware_class' in line],
+                   ['ReadOnlyPaths=-/sys/module/firmware_class/parameters'])
+  activate=(payload/'usr/libexec/liuqin-fingerprint-activate').read_text()
+  self.assertLess(activate.index('semodule -i "$policy"'),activate.index('restorecon -F "$parameter"'))
+  self.assertLess(activate.index('restorecon -F "$parameter"'),activate.index('systemctl daemon-reload'))
+  for content in ((runtime/'oem_runtime.py').read_text(),
+                  (payload/'usr/share/selinux/packages/liuqin-fingerprint.cil').read_text()):
+   self.assertNotIn('firmware_class',content)
   for name in ('pam-input','user_credentials.py','acceptance.py','enrol_publish.py'):
    self.assertFalse((runtime/name).exists(),name)
   with patch.object(packaging.subprocess,'run') as command:

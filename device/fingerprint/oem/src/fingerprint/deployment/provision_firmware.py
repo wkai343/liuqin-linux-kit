@@ -35,6 +35,14 @@ def matches(path, digest):
     return path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == digest
 
 
+def verify_lookup(directory, lookup=Path("/usr/lib/firmware")):
+    """Require the published FPC names to refer to the verified cache files."""
+    for name, digest in checked_hashes(directory).items():
+        cached = directory / name
+        if not matches(cached, digest) or not (lookup / name).samefile(cached):
+            raise ValueError("invalid FPC firmware or lookup entry: " + name)
+
+
 def provision(directory):
     if os.geteuid() != 0:
         raise RuntimeError("root required")

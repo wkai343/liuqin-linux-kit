@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Run one explicit OEM operation with bundled firmware and a transient bridge."""
-import hashlib
 import fcntl
-import json
 import os
 from pathlib import Path
 import signal
@@ -11,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from provision_firmware import verify_lookup
 
 
 def main():
@@ -67,16 +67,14 @@ def main():
         listener_command = [str(provider), "--serve-authenticated" if
                             rpmb_mode == "--ufs-rpmb-authenticated" else "--serve-read-only"]
         expected_listeners = 3
-    firmware = here / "firmware"
-    expected = json.loads((firmware / "SHA256.json").read_text())
-    for name, digest in expected.items():
-        if hashlib.sha256((firmware / name).read_bytes()).hexdigest() != digest:
-            print("bundled OEM firmware hash mismatch", file=sys.stderr)
-            return 2
+    try:
+        verify_lookup(here / "firmware")
+    except (OSError, ValueError) as error:
+        print(f"FPC firmware unavailable: {error}", file=sys.stderr)
+        return 2
     state = Path("/run/liuqin-fpc-oem-runtime")
     state.mkdir(mode=0o700, exist_ok=True)
     os.chmod(state, 0o700)
-    parameter = Path("/sys/module/firmware_class/parameters/path")
     if match:
         client_name = "fpc_build_info"
         client = [str(here / client_name), *arguments]
@@ -104,7 +102,7 @@ def main():
         cancelled = True
     signal.signal(signal.SIGTERM, cancel_operation)
     signal.signal(signal.SIGINT, cancel_operation)
-    # All users share one SPI sensor, listener set and firmware path.
+    # All users share one SPI sensor and listener set.
     with open(state / "operation.lock", "a+b") as operation, tempfile.TemporaryFile(mode="w+b", dir=state) as log:
         os.fchmod(operation.fileno(), 0o600)
         try:
@@ -112,8 +110,6 @@ def main():
         except BlockingIOError:
             print("oem_runtime=BUSY", file=sys.stderr)
             return 1
-        # sysfs adds exactly one newline. Write NUL when restoring an empty value.
-        old_value = parameter.read_bytes()[:-1]
         listener = subprocess.Popen([*listener_command, "--state-dir", str(state / "ta-files")],
                                     stdout=log, stderr=log)
         try:
@@ -134,7 +130,6 @@ def main():
             else:
                 print("OEM listener readiness was not observed", file=sys.stderr)
                 return 1
-            parameter.write_bytes(os.fsencode(firmware) + b"\0")
             duration = 900 if enrol else 180 if match else 70
             # Only the explicit opaque credential FDs cross this boundary.
             # authorize_oem keeps FPC open while Gatekeeper signs its challenge.
@@ -164,7 +159,6 @@ def main():
                 except subprocess.TimeoutExpired:
                     continue
         finally:
-            parameter.write_bytes(old_value + b"\0")
             if listener.poll() is None:
                 listener.terminate()
                 try:
@@ -176,11 +170,9 @@ def main():
             for line in log.read().splitlines():
                 if line.startswith((b"event=listener_request ", b"event=rpmb_")):
                     print(line.decode("ascii"))
-            restored = parameter.read_bytes() == old_value + b"\n"
             power_off = Path("/sys/bus/spi/devices/spi1.0/power_state").read_text().strip() == "off"
-            print(f"oem_runtime_cleanup firmware_path_restored={int(restored)} "
-                  f"sensor_power_off={int(power_off)} listener_stopped={int(listener.poll() is not None)}")
-            if not restored or not power_off:
+            print(f"oem_runtime_cleanup sensor_power_off={int(power_off)} listener_stopped={int(listener.poll() is not None)}")
+            if not power_off:
                 result = 1
     return result
 

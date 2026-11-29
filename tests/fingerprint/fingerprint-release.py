@@ -95,6 +95,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(prior.read_bytes(), b"existing-invalid-cache")
         self.assertEqual({path.name for path in self.cache.iterdir()}, {prior.name, "SHA256.json"})
 
+    def test_runtime_requires_the_published_names_and_verified_bytes(self):
+        lookup = self.base / "lookup"
+        lookup.mkdir()
+        for name, data in self.data.items():
+            (lookup / name).symlink_to(self.cache / name)
+            (self.cache / name).write_bytes(data)
+        firmware.verify_lookup(self.cache, lookup)
+        segment = firmware.NAMES[-1]
+        link = lookup / segment
+        link.unlink()
+        with self.assertRaises(FileNotFoundError):
+            firmware.verify_lookup(self.cache, lookup)
+        link.write_bytes(self.data[segment])
+        with self.assertRaisesRegex(ValueError, segment):
+            firmware.verify_lookup(self.cache, lookup)
+        link.unlink()
+        link.symlink_to(self.cache / segment)
+        (self.cache / segment).write_bytes(b"incorrect bytes")
+        with self.assertRaisesRegex(ValueError, segment):
+            firmware.verify_lookup(self.cache, lookup)
+
     def test_manifest_cannot_expand_extraction(self):
         self.hashes["../secret"] = "0" * 64
         (self.cache / "SHA256.json").write_text(json.dumps(self.hashes))

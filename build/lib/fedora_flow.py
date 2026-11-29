@@ -145,7 +145,7 @@ class FedoraFlow(Flow):
 
     def fingerprint_rpm(self):
         base=self.target_runtime_root();sources=self.fingerprint_sources()
-        name='liuqin-fingerprint-0.1.0-10.liuqin.aarch64.rpm'
+        name='liuqin-fingerprint-0.1.0-12.liuqin.aarch64.rpm'
         def build(out):
             self.target_action('fingerprint',base,out/'assembled',
                 fingerprint_libfprint_source=sources['libfprint'],

@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Build the Liuqin OEM fingerprint stack against Fedora, in an isolated root."""
 import hashlib
-import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tarfile
+
+from source_flow import load_module
 
 PROJECT=Path(__file__).resolve().parents[2]
 OEM=PROJECT/'device/fingerprint/oem'
@@ -40,8 +42,7 @@ def build(root, archives, output, jobs, chroot, dnf):
     lib=extract_source(archives['libfprint'],lock['libfprint']['orig_sha256'],work)
     daemon=extract_source(archives['fprintd'],lock['fprintd']['orig_sha256'],work)
     shutil.copytree(OEM,work/'oem')
-    spec=importlib.util.spec_from_file_location('fpc_prepare',OEM/'src/fingerprint/fprintd-oem/prepare.py')
-    prepare=importlib.util.module_from_spec(spec);spec.loader.exec_module(prepare)
+    prepare=load_module('fpc_prepare',OEM/'src/fingerprint/fprintd-oem/prepare.py')
     for name,digest in json.loads((OEM/'FPRINTD_SOURCE_HASHES.json').read_text()).items():
         if hashlib.sha256((daemon/name).read_bytes()).hexdigest()!=digest:
             raise ValueError('fprintd 补丁输入不一致：'+name)
@@ -81,6 +82,13 @@ def stage(root,work,output):
     shutil.copy2(PROJECT/'shared/liuqin_kernel.py',runtime/'liuqin_kernel.py')
     firmware=runtime/'firmware';firmware.mkdir()
     for name in ['SHA256.json','NOTICE']:shutil.copy2(OEM/'firmware'/name,firmware/name)
+    # QSEECOM requests these basenames even during suspend firmware caching.
+    # Publish only the pinned files, including on upgrades with an existing cache.
+    provisioner=load_module('fpc_provision',OEM/'src/fingerprint/deployment/provision_firmware.py')
+    lookup=payload/'usr/lib/firmware'
+    lookup.mkdir(parents=True,exist_ok=True)
+    for name in provisioner.checked_hashes(firmware):
+        (lookup/name).symlink_to(os.path.relpath(firmware/name,lookup))
     candidate=dict(schema=1,id='liuqin-fpc-oem-fedora-v1',deployment_mode='installed',
         enrollment_interface='fprintd',account_profile='fprintd-user',supports_multiple_users=True,
         kernel_profile='liuqin-root-v2',display_service='display-manager',
@@ -148,7 +156,7 @@ def pack(payload, output, versions=()):
     for path in [runtime/'fprintd',runtime/'fpc-oem-print',runtime/'tod/libfprint-tod-fpc1264-oem.so',
                  *[p for p in (runtime/'lib').glob('*.so*') if p.is_file() and not p.is_symlink()]]:
         subprocess.run([tool,'--set-rpath',PREFIX+'/lib',str(path)],check=True)
-    return rpm(payload,'liuqin-fingerprint','0.1.0',output,release='10.liuqin',
+    return rpm(payload,'liuqin-fingerprint','0.1.0',output,release='12.liuqin',
         requires=[*RUNTIME_PACKAGES,*versions],license='MIT AND LGPL-2.1-or-later AND GPL-2.0-or-later AND BSD-2-Clause AND BSD-3-Clause-Clear AND Apache-2.0',
         summary='Native FPC1264 fingerprint authentication for Fedora on Liuqin',
         posttrans='/usr/libexec/liuqin-fingerprint-activate')

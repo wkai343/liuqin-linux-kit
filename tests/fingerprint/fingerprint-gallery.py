@@ -20,7 +20,7 @@ from unittest.mock import patch
 
 PROJECT=Path(__file__).resolve().parents[2]
 OEM=PROJECT/'device/fingerprint/oem/src/fingerprint/oem'
-sys.path.insert(0,str(OEM))
+sys.path[:0]=[str(OEM),str(OEM.parent/'deployment')]
 import gallery_state as gallery
 import gallery_match as matcher
 import native_enrol as native
@@ -37,7 +37,7 @@ def metadata(path,before,after,id,retry=0):
  write(path,data)
 def record(kind):
  with (base/'calls').open('a') as f:f.write(kind+'\n')
-cleanup='oem_runtime_cleanup firmware_path_restored=1 sensor_power_off=1 listener_stopped=1'
+cleanup='oem_runtime_cleanup sensor_power_off=1 listener_stopped=1'
 if '--state-dir' in sys.argv:
  state=pathlib.Path(sys.argv[2]);operation=sys.argv[3];uid=sys.argv[-2]
  secret=os.read(int(sys.argv[-1]),33);assert len(secret)==32

@@ -36,7 +36,7 @@ assert len(secret)==32
 with (base/'calls').open('a') as f:
  f.write(json.dumps({'operation':operation,'uid':uid,'input_sha':hashlib.sha256(secret).hexdigest()})+'\n'); f.flush()
 mode=(base/'mode').read_text()
-cleanup='oem_runtime_cleanup firmware_path_restored=1 sensor_power_off=1 listener_stopped=1'
+cleanup='oem_runtime_cleanup sensor_power_off=1 listener_stopped=1'
 if operation=='--create':
  if mode=='cancel-create':
   (base/'create-ready').write_text('yes');time.sleep(.25)

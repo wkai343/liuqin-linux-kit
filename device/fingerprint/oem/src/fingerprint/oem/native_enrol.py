@@ -23,7 +23,7 @@ import tempfile
 
 STATE_ROOT = Path("/var/lib/liuqin-fingerprint/native-enrollment")
 FPRINT_ROOT = Path("/var/lib/fprint")
-CLEANUP = "oem_runtime_cleanup firmware_path_restored=1 sensor_power_off=1 listener_stopped=1"
+CLEANUP = "oem_runtime_cleanup sensor_power_off=1 listener_stopped=1"
 FORWARD = ("READY ", "enrol_progress_status=", "capture_rejected=", "oem_runtime_cleanup ",
            "native_credential_provider=FAILED", "native_credential_provider=BUSY",
            "pipeline_incomplete=", "end_enrol_not_submitted=", "enrol_authorization=",
