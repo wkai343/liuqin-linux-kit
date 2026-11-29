@@ -1,0 +1,153 @@
+Subject: [PATCH] simple: hold the GT9764 lens only while capturing
+
+The GT9764 driver powers the actuator for each open subdevice. Keep the
+probe's control IDs and ranges available to configuration and IPA clients,
+but release its fd after enumeration. Use a fresh subdevice per capture so
+opening the lens again never replaces or accumulates probed control IDs.
+
+diff --git a/include/libcamera/internal/camera_lens.h b/include/libcamera/internal/camera_lens.h
+index dc6603a..2beb99b 100644
+--- a/include/libcamera/internal/camera_lens.h
++++ b/include/libcamera/internal/camera_lens.h
+@@ -28,6 +28,8 @@ public:
+ 	~CameraLens();
+ 
+ 	int init();
++	int open();
++	void close();
+ 	int setFocusPosition(int32_t position);
+ 	std::optional<int32_t> focusPosition();
+ 
+@@ -42,9 +44,11 @@ private:
+ 	LIBCAMERA_DISABLE_COPY_AND_MOVE(CameraLens)
+ 
+ 	int validateLensDriver();
++	V4L2Subdevice *activeSubdev() const;
+ 
+ 	const MediaEntity *entity_;
+ 	std::unique_ptr<V4L2Subdevice> subdev_;
++	std::unique_ptr<V4L2Subdevice> streamSubdev_;
+ 
+ 	std::string model_;
+ };
+diff --git a/src/libcamera/camera_lens.cpp b/src/libcamera/camera_lens.cpp
+index ea87a9d..989d740 100644
+--- a/src/libcamera/camera_lens.cpp
++++ b/src/libcamera/camera_lens.cpp
+@@ -76,6 +76,35 @@ int CameraLens::init()
+ 	return 0;
+ }
+ 
++V4L2Subdevice *CameraLens::activeSubdev() const
++{
++	if (streamSubdev_)
++		return streamSubdev_.get();
++	return subdev_->isOpen() ? subdev_.get() : nullptr;
++}
++
++/** \brief Reopen a probed lens for capture. */
++int CameraLens::open()
++{
++	if (activeSubdev())
++		return 0;
++
++	auto stream = std::make_unique<V4L2Subdevice>(entity_);
++	int ret = stream->open();
++	if (ret)
++		return ret;
++
++	streamSubdev_ = std::move(stream);
++	return 0;
++}
++
++/** \brief Release the lens while keeping the probed control IDs and ranges valid. */
++void CameraLens::close()
++{
++	subdev_->close();
++	streamSubdev_.reset();
++}
++
+ /**
+  * \brief This function sets the focal point of the lens to a specific position.
+  * \param[in] position The focal point of the lens
+@@ -86,10 +115,14 @@ int CameraLens::init()
+  */
+ int CameraLens::setFocusPosition(int32_t position)
+ {
+-	ControlList lensCtrls(subdev_->controls());
++	V4L2Subdevice *device = activeSubdev();
++	if (!device)
++		return -ENODEV;
++
++	ControlList lensCtrls(device->controls());
+ 	lensCtrls.set(V4L2_CID_FOCUS_ABSOLUTE, static_cast<int32_t>(position));
+ 
+-	if (subdev_->setControls(&lensCtrls))
++	if (device->setControls(&lensCtrls))
+ 		return -EINVAL;
+ 
+ 	return 0;
+@@ -98,8 +131,12 @@ int CameraLens::setFocusPosition(int32_t position)
+ /** \brief Read the last accepted actuator setting in driver units. */
+ std::optional<int32_t> CameraLens::focusPosition()
+ {
++	V4L2Subdevice *device = activeSubdev();
++	if (!device)
++		return {};
++
+ 	const uint32_t ids[] = { V4L2_CID_FOCUS_ABSOLUTE };
+-	auto values = subdev_->getControls(ids);
++	auto values = device->getControls(ids);
+ 	if (!values.contains(ids[0]))
+ 		return {};
+ 	return values.get(ids[0]).get<int32_t>();
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 741b36d..6b7806c 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -350,6 +350,7 @@ public:
+ 	 */
+ 	std::list<Entity> entities_;
+ 	std::unique_ptr<CameraSensor> sensor_;
++	CameraLens *streamLens_ = nullptr;
+ 	V4L2VideoDevice *video_;
+ 	V4L2Subdevice *frameStartEmitter_;
+ 
+@@ -636,6 +637,13 @@ int SimpleCameraData::init()
+ 	SimplePipelineHandler *pipe = SimpleCameraData::pipe();
+ 	int ret;
+ 
++	/* An open GT9764 subdevice keeps the actuator powered. */
++	CameraLens *lens = sensor_->focusLens();
++	if (lens && lens->model() == "gt9764") {
++		streamLens_ = lens;
++		streamLens_->close();
++	}
++
+ 	/* Open the converter, if any. */
+ 	std::shared_ptr<MediaDevice> converter = pipe->converter();
+ 	/* A bracketed recorder feeds unfiltered IFE frames to its own MFHDR
+@@ -1763,6 +1771,13 @@ int SimplePipelineHandler::start(Camera *camera, [[maybe_unused]] const ControlL
+ 			<< pad->entity()->name() << " in use";
+ 		return -EBUSY;
+ 	}
++	if (data->streamLens_) {
++		ret = data->streamLens_->open();
++		if (ret) {
++			releasePipeline(data);
++			return ret;
++		}
++	}
+ 	data->stopping_ = false;
+ 
+ 	if (data->useConversion_ && !data->rawStream_) {
+@@ -2275,6 +2290,9 @@ const MediaPad *SimplePipelineHandler::acquirePipeline(SimpleCameraData *data)
+ 
+ void SimplePipelineHandler::releasePipeline(SimpleCameraData *data)
+ {
++	if (data->streamLens_)
++		data->streamLens_->close();
++
+ 	for (const SimpleCameraData::Entity &entity : data->entities_) {
+ 		EntityData &edata = entities_[entity.entity];
+ 

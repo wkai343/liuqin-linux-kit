@@ -235,10 +235,16 @@ media-ctl -p
 再打开 Snapshot。在 `wpctl status` 中核对前摄流为 active，并用 `media-ctl -p`
 核对 CSID0 只有 PHY2 输入启用；切到后摄后应只有 PHY3 输入启用。
 
-前后摄、镜头和 CCI 在最后一个客户端关闭后可进入运行时休眠，相关传感器与
-镜头电源请求随之释放。WirePlumber 等相机枚举服务可能长期持有镜头子设备句柄，
-使镜头保持供电；检查电源释放时同时用 `fuser /dev/v4l-subdev*` 确认持有者。
-这与系统睡眠/恢复验收是不同的检查。
+配套 libcamera 枚举 GT9764 时读取并缓存对焦能力，随后关闭镜头子设备。启动后摄取景时重新打开镜头，
+停流或启动失败时释放句柄。WirePlumber 可继续公布前后摄。最后一个镜头句柄关闭后，
+驱动按 1 秒延迟进入运行时休眠，将镜头归位并释放 VDD 和 VDDIO 的供电请求。见[镜头句柄管理补丁](../build/libcamera/patches/0020-liuqin-stream-lens-power.patch)。
+
+关闭相机应用，在平板的桌面用户会话运行 `python3 tests/camera/camera-lens-idle.py`。
+它通过 PipeWire 启停两轮后摄预览，检查出帧、触发对焦后的马达位置变化，以及每次退出后
+GT9764 的 `power/runtime_status` 回到 `suspended`。测试期间 WirePlumber 和前后摄节点应持续存在。
+若镜头持续为 `active`，用 `sudo fuser -v /dev/v4l-subdev*` 核对 GT9764 节点的持有者；
+在 `/sys/kernel/debug/regulator/regulator_summary` 核对镜头自己的 `-vdd` 和 `-vddio` 使用计数。
+读取马达位置会短暂打开镜头，因此只在取景时读取。
 IMX596 的像素尺寸和曝光/增益延迟已有原厂属性；软件 ISP 专用画质调校仍不完整。
 关闭客户端后已验证前后摄、镜头和 CCI 运行时休眠、相机电源请求归零，
 以及系统睡眠约 15 秒后前后摄重新出帧。采集不中断的系统睡眠尚未承诺。

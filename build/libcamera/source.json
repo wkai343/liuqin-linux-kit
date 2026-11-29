@@ -5,7 +5,7 @@
   "spec_sha256": "4bce58f13cd4b4dad1abca7c125a20f3026e43441f81e6a515b420868cddcd58",
   "version": "0.7.2",
   "dist": "fc45",
-  "release": "5.liuqin23",
+  "release": "5.liuqin24",
   "patches": [
     "0001-liuqin-front-gain-and-contrast-af.patch",
     "0002-imx596-static-properties.patch",
@@ -25,6 +25,7 @@
     "0016-liuqin-retain-requested-isp-controls.patch",
     "0017-liuqin-native-wide-ife-modes.patch",
     "0018-liuqin-probe-ipe-stride-at-requested-size.patch",
-    "0019-liuqin-tap-autofocus.patch"
+    "0019-liuqin-tap-autofocus.patch",
+    "0020-liuqin-stream-lens-power.patch"
   ]
 }
