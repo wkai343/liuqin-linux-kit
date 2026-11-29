@@ -52,8 +52,11 @@ out/                中间文件、成品和报告
 ### 板级与桌面 overlay
 
 `device/board-overlay` 保存睡眠、RTC、背光、CABC、显示恢复、启动方向、Wi-Fi MAC、
-蓝牙、充电认证、音频、存储保护和救援等板级文件。显示恢复当前使用 KScreen 后端，
-服务通过 `ConditionPathExists` 检查其是否可用。
+蓝牙、充电认证、音频、存储保护和救援等板级文件。面板告警与 Plasma 按键唤醒服务分别判断恢复条件，
+通过同一份 [KScreen 适配代码](../device/board-overlay/usr/local/libexec/liuqin_display_kscreen.py) 查询会话输出和请求亮灭屏。按键唤醒服务随可选 RPM 安装，仅随 Plasma Wayland 会话启动。
+
+Fedora 的 `liuqin-device-support` 还安装 [设备配置](../device/rootfs-overlay)，包括内屏默认方向与缩放、环境光参考曲线、SensorProxy 激活、相机校准、音频和磁吸键盘映射。
+[Plasma 配置](../build/rootfs/plasma-overlay)提供 PowerDevil 合盖策略、登录服务和托盘入口。装配时先安装设备配置，再应用配方的桌面 overlay。
 默认系统构建 Fedora RPM。独立的 [DEB 设备包脚本](../build/scripts/build-liuqin-debs.sh)提供通用板级包，[内核打包工具](../build/scripts/build-liuqin-kernel-packages.py)也支持 DEB。仓库提供的桌面镜像配方使用 Fedora。
 两种包格式通过 [device_overlay.py](../build/lib/device_overlay.py) 装配 `board-overlay`，
 复制前检查已有目标文件与异常父路径。DEB 可用 `BOARD_OVERLAY` 指定来源；

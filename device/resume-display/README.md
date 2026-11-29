@@ -4,8 +4,9 @@
 PowerDevil 在恢复时发出亮屏请求，而 KWin 的真实输出尚未重建时，
 libkscreen 可能跳过该请求且不重试。此服务仅补偿该恢复窗口。
 
-服务监听 logind 的 `PrepareForSleep`，要求亲自记录了睡眠前的活动本地
-Wayland 会话，且内核成功挂起计数恰好增加一次。它动态解析本次
+服务随 `plasma-workspace-wayland.target` 启停。它监听 logind 的 `PrepareForSleep`，
+在睡眠前和派发亮屏请求前都检查 seat0 的活动本地用户会话，要求类型为 Wayland，桌面为 KDE 或 Plasma。
+内核成功挂起计数须恰好增加一次。它动态解析本次
 `pm_wakeup_irq` 的中断名称，仅接受 `pmic_pwrkey`、`nanosic-data` 和
 `nanosic-wakeup`。这些是唤醒源分类，不是键盘按下事件的逐键证明；
 不打开输入设备、不读取或记录键盘内容。定时器、网络、背折及未知来源不补偿。
@@ -25,6 +26,8 @@ Wayland socket、UPower 与键盘驱动均未报合盖、真实 `DSI-1` 输出�
 USB/蓝牙输入及未知来源
 仍由桌面原有逻辑处理。其他面板和多用户往返需分别验证。
 
+唤醒来源、合盖状态和 DRM 热插拔检查在本服务中完成。KWin 会话验证、输出查询和 DPMS 命令由[显示适配模块](../board-overlay/usr/local/libexec/liuqin_display_kscreen.py)提供。独立 RPM 将模块安装在服务脚本旁，板级面板告警服务也从同一源码打包。
+
 ## 构建、启用与移除
 
 在装有 `rpmbuild` 的构建机运行：
@@ -41,11 +44,16 @@ python3 build/scripts/build-resume-display.py --out out/packages/resume-display
 sudo dnf install ./liuqin-resume-display-*.noarch.rpm
 systemctl --user daemon-reload
 /usr/libexec/liuqin-resume-display --check
-systemctl --user enable --now liuqin-resume-display.service
+systemctl --user reenable liuqin-resume-display.service
+systemctl --user restart liuqin-resume-display.service
 journalctl --user -b -u liuqin-resume-display.service
 ```
 
-`--check` 只读取设备与会话状态，不发送亮屏请求。
+`--check` 在普通桌面用户权限下读取 `/sys/power/pm_wakeup_irq` 和 `/proc/interrupts`。
+Fedora 目标内核启用 `CONFIG_PM_DEBUG=y`，配合 `CONFIG_PM_SLEEP=y` 提供这个只读 IRQ 接口。
+接口缺失或读取受限时，检查以非零状态退出并报告原因。内核尚未记录唤醒 IRQ
+（`ENODATA`）或上次由后台设备唤醒时，检查可通过，`last_input_wake_source` 为 `null`。
+检查全程不发送亮屏请求。
 此包不覆盖或锁定 Fedora 包，系统升级后继续存在；上游修复后可停用并删除：
 
 ```sh

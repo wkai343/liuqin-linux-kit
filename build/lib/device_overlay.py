@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Stage desktop-neutral board files for device packages."""
 import argparse
+import json
 from pathlib import Path
+import re
 import shutil
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -15,6 +17,28 @@ RETIRED_SENSOR_FILES = (
     'usr/local/sbin/liuqin-sensor-proxy-session-refresh',
     'etc/polkit-1/rules.d/50-liuqin-gnome-sensor-refresh.rules',
 )
+
+
+def display_defaults(root):
+    """Read the panel defaults and the OEM lux/8-bit backlight reference."""
+    data = Path(root) / 'usr/share/liuqin'
+    panel = json.loads((data / 'display-defaults.json').read_text())
+    if (not isinstance(panel, dict) or not isinstance(panel.get('internal_connector'), str)
+            or not re.fullmatch(r'DSI-[0-9]+', panel['internal_connector'])
+            or type(panel.get('keyboard_rotation_degrees')) is not int
+            or panel['keyboard_rotation_degrees'] not in (0, 90, 180, 270)
+            or type(panel.get('scale')) is not int or panel['scale'] < 1):
+        raise ValueError('Invalid Liuqin panel defaults')
+    reference = json.loads((data / 'auto-brightness-reference.json').read_text())
+    levels = [0] + reference['config_autoBrightnessLevels']
+    values = reference['config_autoBrightnessLcdBacklightValues']
+    if (len(levels) != len(values) or len(values) < 2
+            or any(type(value) is not int for value in levels + values)
+            or any(a >= b for a, b in zip(levels, levels[1:]))
+            or any(a > b for a, b in zip(values, values[1:]))
+            or not 0 < values[0] <= values[-1] <= 255):
+        raise ValueError('Invalid Liuqin ambient-light reference curve')
+    return panel, list(zip(levels, values))
 
 
 def remove_sensor_mock(root):

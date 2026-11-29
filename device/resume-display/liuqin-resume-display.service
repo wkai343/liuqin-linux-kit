@@ -1,7 +1,8 @@
 [Unit]
-Description=Liuqin input-wake display compensation
-PartOf=graphical-session.target
-After=graphical-session-pre.target
+Description=Liuqin input-wake display compensation for Plasma Wayland
+Requisite=plasma-workspace-wayland.target
+PartOf=plasma-workspace-wayland.target
+After=plasma-workspace-wayland.target
 ConditionUser=!root
 ConditionPathExists=/usr/bin/kscreen-doctor
 
@@ -15,4 +16,4 @@ RestrictSUIDSGID=yes
 UMask=0077
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=plasma-workspace-wayland.target

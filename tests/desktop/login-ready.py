@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parents[2]
-HELPER = PROJECT / 'build/rootfs/plasma-overlay/usr/libexec/liuqin-login-ready'
+HELPER = PROJECT / 'device/rootfs-overlay/usr/libexec/liuqin-login-ready'
 gate = types.ModuleType('login_ready')
 exec(compile(HELPER.read_text(), str(HELPER), 'exec'), gate.__dict__)
 

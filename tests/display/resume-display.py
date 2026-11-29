@@ -3,10 +3,20 @@
 """Replay resume, output hotplug and policy changes against the actual controller."""
 import importlib.machinery
 import importlib.util
+import errno
 from pathlib import Path
+import os
+import socket
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'device/board-overlay/usr/local/libexec'))
+import liuqin_display_kscreen as kscreen
+
 loader = importlib.machinery.SourceFileLoader('resume_display', str(ROOT / 'device/resume-display/liuqin-resume-display'))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 m = importlib.util.module_from_spec(spec)
@@ -177,13 +187,96 @@ class Tests(unittest.TestCase):
         for irq in ('0', '', '9', '23', 'bad'):
             self.assertIsNone(m.wake_source(irq, text))
 
+    def test_check_reads_both_wake_interfaces_without_requesting_dpms(self):
+        backend = Mock(spec=m.Backend)
+        backend.source.side_effect = lambda: m.Backend.source(backend)
+        backend.session.return_value = '4'
+        with tempfile.TemporaryDirectory() as directory:
+            irq = Path(directory) / 'pm_wakeup_irq'
+            interrupts = Path(directory) / 'interrupts'
+            with patch.object(m, 'WAKE_IRQ', irq), patch.object(m, 'INTERRUPTS', interrupts), patch.object(m, 'log') as log:
+                with self.assertRaisesRegex(FileNotFoundError, 'pm_wakeup_irq'):
+                    m.check(backend)
+                irq.write_text('23\n')
+                with self.assertRaisesRegex(FileNotFoundError, 'interrupts'):
+                    m.check(backend)
+                interrupts.write_text('23: 0 1 Edge pmic_pwrkey\n24: 1 0 Edge rtc0\n')
+                for value, expected in [('23', 'pmic_pwrkey'), ('24', None)]:
+                    irq.write_text(value)
+                    m.check(backend)
+                    self.assertEqual(log.call_args.kwargs['last_input_wake_source'], expected)
+                irq.write_text('abc')
+                with self.assertRaisesRegex(ValueError, 'pm_wakeup_irq'):
+                    m.check(backend)
+                with patch.object(m, 'WAKE_IRQ') as attr:
+                    attr.read_text.side_effect = OSError(errno.ENODATA, 'no recorded IRQ')
+                    m.check(backend)
+                    self.assertIsNone(log.call_args.kwargs['last_input_wake_source'])
+                    interrupts.unlink()
+                    with self.assertRaisesRegex(FileNotFoundError, 'interrupts'):
+                        m.check(backend)
+                    attr.read_text.side_effect = PermissionError(errno.EACCES, 'permission denied')
+                    with self.assertRaises(PermissionError):
+                        m.check(backend)
+        backend.turn_on.assert_not_called()
+
     def test_external_display_prevents_global_dpms_request(self):
         internal = dict(name='DSI-1', connected=True, enabled=True)
-        self.assertIsNone(m.require_internal_only({'outputs': [internal, dict(name='DP-1', connected=False, enabled=False)]}))
-        for outputs in ([], [dict(internal, enabled=False)], [dict(internal, connected=False)], [internal, internal],
-                        [dict(name='invalid/name')], [internal, dict(name='DP-1', connected=True, enabled=False)]):
-            with self.assertRaises(ValueError):
-                m.require_internal_only({'outputs': outputs})
+        display = Mock()
+        backend = object.__new__(m.Backend)
+        backend.display = display
+        backend.require_no_external_connector = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            backend.connector = Path(directory)
+            (backend.connector / 'status').write_text('connected')
+            config = {'outputs': [internal, dict(name='DP-1', connected=False, enabled=False)]}
+            display.external_outputs.side_effect = lambda env, name, timeout: kscreen.external_outputs(config, name)
+            backend.ready_outputs()
+            backend.require_no_external_connector.assert_called_once()
+            for outputs in ([], [dict(internal, enabled=False)], [dict(internal, connected=False)], [internal, internal],
+                            [dict(name='invalid/name')], [internal, dict(name='DP-1', connected=True, enabled=False)]):
+                config['outputs'] = outputs
+                with self.subTest(outputs=outputs), self.assertRaises(ValueError):
+                    backend.ready_outputs()
+            display.power.assert_not_called()
+
+    def test_resume_output_commands_use_the_verified_session_and_existing_timeouts(self):
+        uid = os.getuid()
+        bus = Mock()
+        display = kscreen.KScreen(uid, bus_connection=bus)
+        backend = object.__new__(m.Backend)
+        backend.display = display
+        backend.require_no_external_connector = Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime = root / str(uid)
+            runtime.mkdir()
+            backend.connector = root
+            (root / 'status').write_text('connected')
+            with socket.socket(socket.AF_UNIX) as wl, socket.socket(socket.AF_UNIX) as dbus:
+                wl.bind(str(runtime / 'wayland-0'))
+                dbus.bind(str(runtime / 'bus'))
+                reply = subprocess.CompletedProcess([], 0, '{"outputs":[{"name":"DSI-1","enabled":true,"connected":true}]}', '')
+                with patch.object(kscreen, 'Path', return_value=root), patch.object(kscreen.subprocess, 'run', return_value=reply) as run:
+                    bus.return_value.name_has_owner.return_value = False
+                    with self.assertRaisesRegex(ValueError, 'KWin unavailable'):
+                        backend.ready_outputs()
+                    run.assert_not_called()
+                    bus.return_value.name_has_owner.return_value = True
+                    backend.ready_outputs()
+                    backend.require_no_external_connector.side_effect = ValueError('hotplug')
+                    with self.assertRaisesRegex(ValueError, 'hotplug'):
+                        backend.turn_on()
+                    self.assertEqual(run.call_count, 1)
+                    backend.require_no_external_connector.side_effect = None
+                    backend.turn_on()
+                self.assertEqual([call.args[0] for call in run.call_args_list],
+                                 [[kscreen.DOCTOR, '--json'], [kscreen.DOCTOR, '--dpms', 'on']])
+                self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list], [1, 2])
+                for call in run.call_args_list:
+                    self.assertEqual(call.kwargs['env']['WAYLAND_DISPLAY'], 'wayland-0')
+                    self.assertEqual(call.kwargs['env']['DBUS_SESSION_BUS_ADDRESS'], 'unix:path=' + str(runtime / 'bus'))
+                bus.return_value.name_has_owner.assert_called_with('org.kde.KWin')
 
     def test_folio_state_is_strict(self):
         self.assertFalse(m.posture('folded=0 lid_closed=0 input_muted=0 tablet_mode=0')['lid_closed'])
@@ -194,7 +287,7 @@ class Tests(unittest.TestCase):
     def test_same_session_inactive_is_transient_but_different_user_is_not(self):
         backend = object.__new__(m.Backend)
         backend.uid = 1000
-        session = dict(User=(1000, '/user/1000'), Type='wayland', Class='user',
+        session = dict(User=(1000, '/user/1000'), Type='wayland', Class='user', Desktop='KDE',
                        Active=False, Remote=False, Seat=('seat0', '/seat/seat0'))
         backend.props = lambda service, path, interface: {'ActiveSession': ('1', '/session/1')} if interface.endswith('.Seat') else session
         self.assertIsNone(backend.session())
@@ -202,6 +295,40 @@ class Tests(unittest.TestCase):
         self.assertEqual(backend.session(), '1')
         session['User'] = (1001, '/user/1001')
         self.assertEqual(backend.session(), 'other-session')
+
+    def test_only_plasma_wayland_can_arm_and_deliver(self):
+        backend = object.__new__(m.Backend)
+        backend.uid = 1000
+        session = dict(User=(1000, '/user/1000'), Type='wayland', Class='user',
+                       Active=True, Remote=False, Seat=('seat0', '/seat/seat0'))
+        backend.props = lambda service, path, interface: (
+            {'ActiveSession': ('1', '/session/1')} if interface.endswith('.Seat') else session)
+        self.b.session = backend.session
+        self.b.ready = True
+        for desktop in (None, '', 'GNOME', 'KDE', 'plasma', 'sway'):
+            with self.subTest(desktop=desktop):
+                if desktop is not None:
+                    session['Desktop'] = desktop
+                self.c.prepare(True)
+                self.assertEqual(self.c.armed is not None, desktop in ('KDE', 'plasma'))
+        session.update(Desktop='KDE', Type='x11')
+        self.c.prepare(True)
+        self.assertIsNone(self.c.armed)
+        session['Type'] = 'wayland'
+        self.resume()
+        self.b.after_query = lambda: session.update(Desktop='GNOME')
+        self.assertFalse(self.c.tick())
+        self.assertEqual(self.b.requests, [])
+
+    def test_service_lifecycle_is_bound_to_plasma_wayland(self):
+        from configparser import ConfigParser
+        unit = ConfigParser()
+        unit.read(ROOT / 'device/resume-display/liuqin-resume-display.service')
+        target = 'plasma-workspace-wayland.target'
+        self.assertEqual(unit['Install']['WantedBy'].split(), [target])
+        self.assertIn(target, unit['Unit']['PartOf'].split())
+        self.assertIn(target, unit['Unit']['Requisite'].split())
+        self.assertIn(target, unit['Unit']['After'].split())
 
 
 if __name__ == '__main__':

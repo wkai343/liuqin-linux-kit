@@ -16,7 +16,7 @@ def main():
     parser.add_argument('--stock-overlay', type=Path, required=True)
     parser.add_argument('--aapt2', default='aapt2')
     args = parser.parse_args()
-    reference = json.loads((PROJECT / 'build/rootfs/liuqin-auto-brightness.json').read_text())
+    reference = json.loads((PROJECT / 'device/rootfs-overlay/usr/share/liuqin/auto-brightness-reference.json').read_text())
     with args.stock_overlay.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     if digest != reference['source']['sha256']:

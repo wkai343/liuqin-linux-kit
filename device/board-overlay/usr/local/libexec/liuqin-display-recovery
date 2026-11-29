@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Recover only the active local Plasma panel through its existing Wayland session."""
+"""Recover the Liuqin panel through the active local display session."""
 from __future__ import annotations
 
 import argparse
@@ -12,14 +12,12 @@ from pathlib import Path
 import re
 import select
 import signal
-import stat
 import subprocess
 import threading
 import time
 
 PANEL_ROOT = Path('/sys/bus/mipi-dsi/devices')
 BACKLIGHT = Path('/sys/class/backlight/ktz8866-backlight')
-DOCTOR = '/usr/bin/kscreen-doctor'
 DRM = Path('/sys/class/drm')
 STOP = threading.Event()
 
@@ -142,8 +140,8 @@ class Policy:
         return {'attempts': self.attempts, 'handled': self.handled}
 
 
-def command(argv, *, env=None, timeout=5):
-    return subprocess.run(argv, env=env, capture_output=True, text=True, timeout=timeout, check=True).stdout
+def command(argv):
+    return subprocess.run(argv, capture_output=True, text=True, timeout=5, check=True).stdout
 
 
 class Deferred(ValueError):
@@ -164,36 +162,11 @@ def active_session(uid):
     expected = {'User': str(uid), 'Type': 'wayland', 'Active': 'yes', 'Remote': 'no', 'Seat': 'seat0'}
     if props != expected:
         raise Deferred('this user does not own the active local Wayland session', delay=10)
-    try:
-        pids = command(['/usr/bin/pgrep', '-u', str(uid), '-x', 'kwin_wayland']).split()
-    except subprocess.CalledProcessError as exc:
-        if exc.returncode == 1:
-            raise Deferred('unique KWin compositor unavailable') from exc
-        raise
-    if len(pids) != 1:
-        raise Deferred('unique KWin compositor unavailable')
-    runtime = Path('/run/user') / str(uid)
-    if runtime.is_symlink() or runtime.stat().st_uid != uid:
-        raise ValueError('runtime directory ownership mismatch')
-    sockets = [x for x in runtime.glob('wayland-*') if not x.is_symlink() and stat.S_ISSOCK(x.stat().st_mode) and x.stat().st_uid == uid]
-    if len(sockets) != 1 or not stat.S_ISSOCK((runtime / 'bus').stat().st_mode):
-        raise Deferred('unique session socket unavailable')
-    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=sockets[0].name,
-               DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(runtime / 'bus'), QT_QPA_PLATFORM='wayland')
-    return sid, env
+    return sid
 
 
-def require_internal_only(config):
-    outputs = config.get('outputs') if isinstance(config, dict) else None
-    if not isinstance(outputs, list) or not all(isinstance(o, dict) for o in outputs):
-        raise ValueError('missing output configuration')
-    names = [o.get('name') for o in outputs]
-    if any(not isinstance(n, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', n) for n in names) or len(names) != len(set(names)):
-        raise ValueError('ambiguous output names')
-    internal = [o for o in outputs if o['name'] == 'DSI-1' and o.get('connected') is True and o.get('enabled') is True]
-    if len(internal) != 1:
-        raise ValueError('active internal DSI-1 output unavailable')
-    if any(o['name'] != 'DSI-1' and (o.get('connected') is not False or o.get('enabled') is not False) for o in outputs):
+def require_internal_only(external):
+    if any(connected is not False or enabled is not False for connected, enabled in external):
         raise Deferred('external Wayland output present')
     connectors = list(DRM.glob('card*-DSI-1/status'))
     if len(connectors) != 1 or connectors[0].read_text().strip() != 'connected':
@@ -205,17 +178,18 @@ def require_internal_only(config):
 
 
 class Session:
-    def __init__(self, uid, panel):
-        self.uid, self.panel = uid, panel
-        self.sid, self.env = active_session(uid)
+    def __init__(self, uid, panel, display):
+        self.uid, self.panel, self.display = uid, panel, display
+        self.sid = active_session(uid)
+        self.env = display.environment()
         self.check_outputs()
 
     def check_outputs(self):
-        require_internal_only(json.loads(command([DOCTOR, '--json'], env=self.env)))
+        require_internal_only(self.display.external_outputs(self.env, 'DSI-1', timeout=5))
 
     def still_active(self):
-        sid, env = active_session(self.uid)
-        return sid == self.sid and env['WAYLAND_DISPLAY'] == self.env['WAYLAND_DISPLAY']
+        return (active_session(self.uid) == self.sid
+                and self.display.environment()['WAYLAND_DISPLAY'] == self.env['WAYLAND_DISPLAY'])
 
     def restore_allowed(self):
         # Do not turn the screen back on after a real shutdown or seat handoff.
@@ -229,7 +203,7 @@ class Session:
             return True  # A diagnostic failure must not strand our own off request.
 
     def power(self, mode):
-        command([DOCTOR, '--dpms', mode], env=self.env)
+        self.display.power(self.env, mode, timeout=5)
 
     def read(self):
         return snapshot(self.panel)
@@ -247,8 +221,8 @@ def completed_frame(s, previous_cycle):
 def recover(session, before):
     if not session.still_active():
         raise ValueError('active session changed before recovery')
-    # DPMS on current KScreen is global. Recheck before each command; an
-    # external connector can appear even before KWin lists the new output.
+    # Recheck before each global request. Physical hotplug can precede the
+    # corresponding output change in the compositor.
     session.check_outputs()
     off_attempted = False
     try:
@@ -280,7 +254,7 @@ def recover(session, before):
     raise RuntimeError('new first frame or backlight PWM did not recover')
 
 
-def run(check=False):
+def run(check, display):
     if os.geteuid() == 0:
         raise ValueError('run in the ordinary display user session, not as root')
     if os.environ.get('LIUQIN_DISPLAY_RECOVERY', '1') != '1':
@@ -293,7 +267,7 @@ def run(check=False):
             raise
         return 0  # Older kernels and other machines need no recovery worker.
     if check:
-        session = Session(os.getuid(), panel)
+        session = Session(os.getuid(), panel, display)
         log('check', panel=str(panel), status=first, active_session_verified=True, dpms_not_performed=True)
         return 0
     runtime = Path('/run/user') / str(os.getuid())
@@ -328,7 +302,7 @@ def run(check=False):
                 current = snapshot(panel)
                 reason = policy.reason(current, now)
                 if reason and now >= not_before:
-                    session = Session(os.getuid(), panel)
+                    session = Session(os.getuid(), panel, display)
                     fresh = session.read()
                     if fresh['cycle'] != current['cycle'] or fresh['bl_power'] != 0 or not policy.reason(fresh, time.monotonic()):
                         continue
@@ -347,7 +321,7 @@ def run(check=False):
                 if error != last_error:
                     log('recovery-deferred-or-failed', reason=error)
                     last_error = error
-                not_before = time.monotonic() + (exc.delay if isinstance(exc, Deferred) else 10)
+                not_before = time.monotonic() + getattr(exc, 'delay', 10)
             if not STOP.is_set():
                 poll.poll(2000)
     finally:
@@ -362,8 +336,9 @@ def main():
     args = parser.parse_args()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: STOP.set())
+    from liuqin_display_kscreen import KScreen
     try:
-        return run(args.check)
+        return run(args.check, KScreen(os.getuid()))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         log('unavailable', reason=str(exc))
         return 1

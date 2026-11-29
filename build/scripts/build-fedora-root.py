@@ -16,7 +16,7 @@ PROJECT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(PROJECT/'build/lib'))
 from source_build import mounted_root, sha, arm64_execution
 from fedora_oci import extract as extract_oci
-from device_overlay import SENSOR_CLAIM_RULE, stage_sensor_policy
+from device_overlay import SENSOR_CLAIM_RULE, display_defaults, stage_sensor_policy
 from shell_defaults import check_skeleton, ensure as ensure_shell_defaults
 from splash_assets import install_themes
 import fedora_libcamera
@@ -157,31 +157,17 @@ def compile_snapshot_schema(root):
 
 
 def configure_login_output(root):
-    # KWin returns to the manual transform when tablet-mode rotation stops.
-    # The DSI panel is natively portrait; the pogo keyboard sits on its right.
-    # Supply a greeter-only fallback, keeping user-saved output settings first.
-    defaults=[dict(name='outputs',data=[dict(connectorName='DSI-1',
-        transform='Rotated270',autoRotation='InTabletMode',scale=2)]),
-        dict(name='setups',data=[])]
+    panel, curve = display_defaults(root)
+    degrees = panel['keyboard_rotation_degrees']
+    output = dict(connectorName=panel['internal_connector'],
+                  transform=f'Rotated{degrees}' if degrees else 'Normal',
+                  autoRotation='InTabletMode', scale=panel['scale'])
+    defaults = [dict(name='outputs', data=[output]), dict(name='setups', data=[])]
     common.write_config(root,'usr/share/liuqin/plasma-login/kwinoutputconfig.json',
                         json.dumps(defaults,indent=2)+'\n')
-    # Official Plasma Setup and new desktop accounts use the same static
-    # panel default. Seed KWin's otherwise flat 100% light curve from the
-    # stock vendor resource. Existing per-user configurations take precedence.
-    reference=json.loads((PROJECT/'build/rootfs/liuqin-auto-brightness.json').read_text())
-    levels=[0]+reference['config_autoBrightnessLevels']
-    values=reference['config_autoBrightnessLcdBacklightValues']
-    if (len(levels)!=len(values) or len(values)<2 or
-        any(not isinstance(v,int) or isinstance(v,bool) for v in levels+values) or
-        any(a>=b for a,b in zip(levels,levels[1:])) or
-        any(a>b for a,b in zip(values,values[1:])) or
-        not 0<values[0]<=values[-1]<=255):
-        raise ValueError('Invalid liuqin ambient-light reference curve')
-    defaults[0]['data'][0].update(automaticBrightness=True,
-        autoBrightnessCurve=[[lux,value/255] for lux,value in zip(levels,values)])
+    # Only the setup and desktop sessions receive the learned-brightness seed.
+    output.update(automaticBrightness=True, autoBrightnessCurve=[[lux, value / 255] for lux, value in curve])
     common.write_config(root,'etc/xdg/kwinoutputconfig.json',json.dumps(defaults,indent=2)+'\n')
-    common.write_config(root,'usr/share/liuqin/auto-brightness-reference.json',
-                        json.dumps(reference,indent=2)+'\n')
     common.write_config(root,'usr/lib/systemd/user/plasma-login-kwin_wayland.service.d/10-liuqin-display.conf',
         '[Service]\nEnvironment="XDG_CONFIG_DIRS=/usr/share/liuqin/plasma-login:%h/.config/kdedefaults:/etc/xdg"\n')
 
@@ -577,6 +563,9 @@ def main():
                 # The standalone builder also accepts previously built sensor RPMs.
                 if (root/SENSOR_CLAIM_RULE).is_file():
                     stage_sensor_policy(root)
+                # Older device RPMs predate the separately staged hardware configuration.
+                if not (root/'usr/share/liuqin/display-defaults.json').exists():
+                    common.overlay(PROJECT/'device/rootfs-overlay',root)
                 if data.get('overlay'):
                     common.overlay(data['overlay'],root)
                     if (Path(data['overlay'])/'usr/share/icons/hicolor').is_dir():

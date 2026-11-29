@@ -53,6 +53,7 @@ class FedoraTests(unittest.TestCase):
         user.parent.mkdir(parents=True)
         saved='[{"name":"outputs","data":[{"connectorName":"DSI-1","automaticBrightness":false}]}]\n'
         user.write_text(saved)
+        shutil.copytree(PROJECT/'device/rootfs-overlay',root,dirs_exist_ok=True)
         root_builder.configure_login_output(root)
         self.assertEqual(user.read_text(),saved)
         desktop=json.loads((root/'etc/xdg/kwinoutputconfig.json').read_text())[0]['data'][0]
@@ -61,7 +62,9 @@ class FedoraTests(unittest.TestCase):
         self.assertNotIn('automaticBrightness',greeter)
         self.assertNotIn('autoBrightnessCurve',greeter)
         self.assertEqual(desktop['connectorName'],'DSI-1')
-        self.assertEqual(desktop['transform'],greeter['transform'])
+        for output in (desktop, greeter):
+            self.assertEqual((output['transform'], output['scale'], output['autoRotation']),
+                             ('Rotated270', 2, 'InTabletMode'))
         curve=desktop['autoBrightnessCurve']
         self.assertEqual(len(curve),29)
         self.assertEqual(curve[0],[0,4/255])
@@ -111,6 +114,12 @@ class FedoraTests(unittest.TestCase):
         root=self.work/'board';root.mkdir()
         storage_fixture=self.work/'storage-helper';storage_fixture.write_bytes(b'fixture');storage_fixture.chmod(0o755)
         board.board_overlay(root,busybox,storage_fixture)
+        for source in (PROJECT/'device/rootfs-overlay').rglob('*'):
+            if source.is_file():
+                rel = source.relative_to(PROJECT/'device/rootfs-overlay')
+                self.assertEqual((root/rel).read_bytes(), source.read_bytes(), rel)
+                self.assertFalse((PROJECT/'build/rootfs/plasma-overlay'/rel).exists(), rel)
+        self.assertTrue((root/'usr/local/libexec/liuqin_display_kscreen.py').is_file())
         guard = root/'etc/systemd/system/basic.target.requires/liuqin-storage-guard.service'
         self.assertEqual(guard.readlink(), Path('../liuqin-storage-guard.service'))
         self.assertIn('ExecStart=/usr/local/sbin/liuqin-storage-guard', guard.read_text().splitlines())
@@ -212,6 +221,7 @@ class FedoraTests(unittest.TestCase):
         flow=FedoraFlow(original,lambda *_a,**_k:self.fail('unexpected build'))
         self.assertEqual(original['kernel_fragments'],[])
         self.assertIn('build/kernel/configs/fedora.config',flow.data['kernel_fragments'])
+        self.assertIn('CONFIG_PM_DEBUG=y',(PROJECT/'build/kernel/configs/fedora.config').read_text().splitlines())
         self.assertIn('build/kernel/configs/firmware-splash.config',flow.data['kernel_fragments'])
         from source_flow import kernel_fragments
         self.assertIn('-fedora',flow.data['kernel_localversion'])
@@ -449,6 +459,7 @@ class FedoraTests(unittest.TestCase):
     def test_preconfigured_account_also_repairs_incomplete_skeleton_copy(self):
         root=self.work/'root';skel=root/'etc/skel';skel.mkdir(parents=True)
         for name in ('.bashrc','.bash_profile'):(skel/name).write_text('# official default '+name+'\n')
+        shutil.copytree(PROJECT/'device/rootfs-overlay',root,dirs_exist_ok=True)
         def create_account(*_args,**_kwargs):
             home=root/'home/pad';home.mkdir(parents=True);(home/'.bashrc').touch()
             (root/'etc/passwd').write_text(f'pad:x:{os.getuid()}:{os.getgid()}::/home/pad:/bin/bash\n')

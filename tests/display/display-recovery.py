@@ -2,10 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Exercise the actual unprivileged recovery policy without contacting a device."""
 from pathlib import Path
-import importlib.machinery,importlib.util,json,subprocess,tempfile,unittest
+import importlib.machinery,importlib.util,json,subprocess,sys,tempfile,unittest
 from unittest.mock import patch
 
 P=Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(P/'device/board-overlay/usr/local/libexec'))
+import liuqin_display_kscreen as kscreen
+
 loader=importlib.machinery.SourceFileLoader('display_recovery',str(P/'device/board-overlay/usr/local/libexec/liuqin-display-recovery'))
 spec=importlib.util.spec_from_loader(loader.name,loader);m=importlib.util.module_from_spec(spec);loader.exec_module(m)
 
@@ -172,16 +175,16 @@ class Tests(unittest.TestCase):
                 directory = Path(temp) / ('card0-' + connector)
                 directory.mkdir()
                 (directory / 'status').write_text(status)
-            m.require_internal_only(config)
+            m.require_internal_only(kscreen.external_outputs(config, 'DSI-1'))
             for status in ('connected', 'unknown'):
                 (Path(temp) / 'card0-DP-1/status').write_text(status)
                 with self.assertRaises(m.Deferred):
-                    m.require_internal_only(config)
+                    m.require_internal_only(kscreen.external_outputs(config, 'DSI-1'))
             (Path(temp) / 'card0-DP-1/status').write_text('disconnected')
             for connected, enabled in [(True, False), (None, False), (False, True)]:
                 external.update(connected=connected, enabled=enabled)
                 with self.assertRaises(m.Deferred):
-                    m.require_internal_only(config)
+                    m.require_internal_only(kscreen.external_outputs(config, 'DSI-1'))
     def test_hotplug_blocks_each_global_request(self):
         for checks, expected in [([m.Deferred('external')], []), ([None, m.Deferred('external')], ['off'])]:
             s = FakeSession(state())
@@ -190,7 +193,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(s.calls, expected)
     def test_invalid_or_inactive_internal_output_refused(self):
         for outputs in [[],[{'name':'DSI-1','enabled':False,'connected':True}],[{'name':'DSI-2','enabled':True,'connected':True}],[{'name':'DSI-1','enabled':True,'connected':True}]*2,[{'name':'bad;command'}]]:
-            with self.subTest(outputs=outputs),self.assertRaises(ValueError):m.require_internal_only({'outputs':outputs})
+            with self.subTest(outputs=outputs),self.assertRaises(ValueError):kscreen.external_outputs({'outputs':outputs}, 'DSI-1')
     def test_status_format(self):
         s={k:v for k,v in state().items() if k in ['version','available','enabled','pending','armed','cycle','events','last','age_ms']}
         text=' '.join(f'{k}={v}' for k,v in s.items());self.assertEqual(m.parse_status(text),s)
@@ -215,10 +218,10 @@ class Tests(unittest.TestCase):
             m.active_session(1000)
         self.assertEqual(err.exception.delay,2)
     def test_compositor_not_started_has_short_readiness_retry(self):
-        props='User=1000\nType=wayland\nActive=yes\nRemote=no\nSeat=seat0'
-        with patch.object(m.subprocess,'run',return_value=type('R',(),{'stdout':'starting\n'})()),patch.object(m,'command',side_effect=['7',props,subprocess.CalledProcessError(1,['pgrep'])]),self.assertRaises(m.Deferred) as err:
-            m.active_session(1000)
-        self.assertEqual(err.exception.delay,2)
+        result = subprocess.CompletedProcess(['pgrep'], 1, '', '')
+        with patch.object(kscreen.subprocess, 'run', return_value=result), self.assertRaises(kscreen.DisplayNotReady) as err:
+            kscreen.KScreen(1000).environment()
+        self.assertEqual(err.exception.delay, 2)
     def test_shutdown_is_not_recovery_time(self):
         with patch.object(m.subprocess,'run',return_value=type('R',(),{'stdout':'stopping\n'})()),self.assertRaises(ValueError):m.active_session(1000)
     def test_shutdown_after_off_is_not_reenabled(self):
@@ -230,7 +233,7 @@ class Tests(unittest.TestCase):
         for saved in [[],None,{'attempts':None,'handled':'broken'},{'attempts':[float('nan'),-1,{}],'handled':-2}]:
             p=m.Policy(saved);self.assertEqual(p.attempts,[]);self.assertEqual(p.handled,0)
     def test_root_refused(self):
-        with patch.object(m.os,'geteuid',return_value=0),self.assertRaises(ValueError):m.run(True)
+        with patch.object(m.os,'geteuid',return_value=0),self.assertRaises(ValueError):m.run(True, None)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

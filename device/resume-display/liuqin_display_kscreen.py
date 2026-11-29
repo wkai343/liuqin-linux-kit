@@ -1,0 +1,1 @@
+../board-overlay/usr/local/libexec/liuqin_display_kscreen.py

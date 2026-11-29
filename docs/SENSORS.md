@@ -39,9 +39,8 @@ SSC 实际枚举出的默认 `ambient_light` 为 `tcs3701`，厂商 `ams AG`，�
 通用配置由构建复制；本机校准继续使用 `/var/lib/liuqin-sensors/registry`，
 通过现有导入流程获得，不进入可发布镜像。不能把另一台机器的注册表当作通用固件。
 
-[`liuqin-auto-brightness.json`](../build/rootfs/liuqin-auto-brightness.json)
-记录原厂资源 APK 的 SHA-256 和完整数组。补上零 lux 的首点，将亮度值除以
-255，得到 KWin 的 0–1 控制点。例如：
+[`auto-brightness-reference.json`](../device/rootfs-overlay/usr/share/liuqin/auto-brightness-reference.json)
+随设备包安装到 `/usr/share/liuqin/`，记录原厂资源 APK 的 SHA-256 和完整数组。构建器校验设备数据并补上零 lux 的首点，Plasma 配置将 8 位亮度除以 255，得到 KWin 的 0–1 控制点。例如：
 
 | 环境照度 | 初始亮度 |
 | --- | --- |

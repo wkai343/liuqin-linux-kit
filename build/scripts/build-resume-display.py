@@ -18,6 +18,7 @@ def package(output):
         root = Path(work)
         for origin, target in (
             ('liuqin-resume-display', 'usr/libexec/liuqin-resume-display'),
+            ('liuqin_display_kscreen.py', 'usr/libexec/liuqin_display_kscreen.py'),
             ('liuqin-resume-display.service', 'usr/lib/systemd/user/liuqin-resume-display.service'),
             ('README.md', 'usr/share/doc/liuqin-resume-display/README.md'),
         ):
@@ -28,7 +29,7 @@ def package(output):
         license_path = root / 'usr/share/licenses/liuqin-resume-display/LICENSE'
         license_path.parent.mkdir(parents=True)
         shutil.copyfile(PROJECT / 'LICENSE', license_path)
-        return build(root, 'liuqin-resume-display', '0.1.2', output, architecture='noarch',
+        return build(root, 'liuqin-resume-display', '0.1.5', output, architecture='noarch',
                      requires=['python3', 'python3-dbus', 'python3-gobject-base', 'libkscreen', 'systemd'],
                      summary='Bounded input-wake display compensation for Liuqin Plasma')
 

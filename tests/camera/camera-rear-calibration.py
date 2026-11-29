@@ -22,7 +22,7 @@ def main():
                     '17f17716c7dffcf80aae767f46bc7a86b6be6f7c087d005fd5c7ffb415999c3a')
     sha = 'ab4c7b74b4f4d88c65b2c545994e4c90314be3fee20b2b05042ca7e9114147ab'
     tuned = decode(a.vendor / 'lib64/camera/com.qti.tuned.liuqin_qtech_s5kjn1_wide.bin', sha)
-    overlay = root / 'build/rootfs/plasma-overlay'
+    overlay = root / 'device/rootfs-overlay'
     reference = json.loads((overlay / 'usr/share/libcamera/liuqin/s5kjn1-reference.json').read_text())
     assert reference['source_sha256'] == sha
     assert reference['golden_region'] == 1767 and reference['baseline_region'] == 1745

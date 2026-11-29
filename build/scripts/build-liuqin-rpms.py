@@ -50,6 +50,7 @@ def folio_rpm(root, version, packages):
 
 def board_overlay(root, busybox, storage_helper):
     stage_overlay(root, board_overlay=PROJECT/'device/board-overlay')
+    stage_overlay(root, board_overlay=PROJECT/'device/rootfs-overlay')
     guard=root/'usr/local/sbin/liuqin-storage-guard';text=guard.read_text()
     activation=root/'etc/systemd/system/basic.target.requires/liuqin-storage-guard.service'
     activation.parent.mkdir(parents=True,exist_ok=True)
@@ -143,7 +144,7 @@ def build(firmware, speakers, sensors, busybox, output, version):
         folio_rpm(work/'folio', version, packages)
         helper=build_storage_helper(work/'liuqin-storage-seal')
         root=work/'board';board_overlay(root,busybox,helper);docs(root,'liuqin-device-support')
-        rpm(root,'liuqin-device-support',version,packages,requires=['systemd','systemd-udev','python3',
+        rpm(root,'liuqin-device-support',version,packages,release='2.liuqin',requires=['systemd','systemd-udev','python3',
             'NetworkManager','bluez','glib2','iproute','chrony','alsa-utils','wireplumber-libs >= 0.5',
             'python3-gobject-base'],summary='Liuqin board services independent of the desktop',
             posttrans=legacy_cleanup(),provides=['liuqin-storage-policy-ufs = 2'])

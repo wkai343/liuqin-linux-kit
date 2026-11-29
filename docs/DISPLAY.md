@@ -323,6 +323,9 @@ PowerDevil 的亮屏请求可能早于 KWin 重建真实输出，随后没有重
 可选的 [liuqin-resume-display 用户服务](../device/resume-display/README.md)
 仅在已观测到完整睡眠、来源为电源键/磁吸键盘唤醒中断、同一活动本地
 Plasma 会话、未合盖且未接外屏时，等待真实内屏就绪后补发一次亮屏请求。
+服务随 Plasma Wayland 会话启动，派发前复核 logind 的桌面身份。
+Fedora 内核启用 `CONFIG_PM_DEBUG` 以提供 `/sys/power/pm_wakeup_irq`。服务的
+`--check` 会以桌面用户身份试读该接口和中断表，缺少接口时返回失败。
 它以独立 RPM 安装，不替换或锁定 Fedora PowerDevil/KWin/Mesa；
 源码、启用、移除与定向验收方法见该服务说明。普通熄屏及后台/未知唤醒不补偿。
 

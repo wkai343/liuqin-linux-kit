@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Bounded resume-only DPMS compensation for Liuqin's active Plasma session."""
+"""Bounded resume-only DPMS compensation for Liuqin's active display session."""
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 from pathlib import Path
-import re
 import signal
-import stat
-import subprocess
 import time
 
 SUCCESS = Path('/sys/power/suspend_stats/success')
@@ -46,20 +44,6 @@ def posture(text):
     return {k: v == '1' for k, v in values.items()}
 
 
-def require_internal_only(config):
-    outputs = config.get('outputs')
-    if not isinstance(outputs, list):
-        raise ValueError('missing Wayland output configuration')
-    names = [o.get('name') for o in outputs]
-    if any(not isinstance(n, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', n) for n in names) or len(set(names)) != len(names):
-        raise ValueError('ambiguous output names')
-    internal = [o for o in outputs if o['name'] == 'DSI-1' and o.get('connected') is True and o.get('enabled') is True]
-    if len(internal) != 1:
-        raise ValueError('internal output is not ready')
-    if any(o['name'] != 'DSI-1' and o.get('connected') is True for o in outputs):
-        raise ValueError('external output connected; leave display policy to Plasma')
-
-
 class Controller:
     """One request per observed sleep/resume; readiness polling exists only then."""
     def __init__(self, backend, *, clock=time.monotonic, emit=log):
@@ -79,7 +63,7 @@ class Controller:
             try:
                 session = self.backend.session()
                 if session in (None, 'other-session'):
-                    self.emit('not-armed', reason='no active local desktop session')
+                    self.emit('not-armed', reason='no active local Plasma Wayland session')
                     return
                 self.armed = (self.backend.success(), session)
             except Exception as exc:
@@ -155,9 +139,10 @@ class Controller:
 
 
 class Backend:
-    def __init__(self, bus):
+    def __init__(self, bus, display):
         import dbus
         self.dbus, self.bus = dbus, bus
+        self.display = display
         self.uid = os.getuid()
         if self.uid == 0:
             raise ValueError('must run in the ordinary desktop user session')
@@ -187,6 +172,7 @@ class Backend:
             return None
         p = self.props('org.freedesktop.login1', path, 'org.freedesktop.login1.Session')
         if (int(p['User'][0]) != self.uid or str(p['Type']) != 'wayland' or str(p['Class']) != 'user'
+                or str(p.get('Desktop', '')).casefold() not in ('kde', 'plasma')
                 or bool(p['Remote']) or str(p['Seat'][0]) != 'seat0'):
             return 'other-session'
         if not bool(p['Active']):
@@ -197,7 +183,19 @@ class Backend:
         return int(SUCCESS.read_text().strip())
 
     def source(self):
-        return wake_source(WAKE_IRQ.read_text(), INTERRUPTS.read_text())
+        try:
+            irq = WAKE_IRQ.read_text().strip()
+        except OSError as exc:
+            if exc.errno != errno.ENODATA:
+                raise
+            # The attribute exists, but this cycle has no recorded wake IRQ.
+            irq = None
+        if irq is not None and (not irq.isdecimal() or int(irq) == 0):
+            raise ValueError(f'invalid IRQ in {WAKE_IRQ}: {irq!r}')
+        interrupts = INTERRUPTS.read_text()
+        if not interrupts.strip():
+            raise ValueError(f'empty IRQ table in {INTERRUPTS}')
+        return wake_source(irq, interrupts) if irq is not None else None
 
     def lid_closed(self):
         lid = self.props('org.freedesktop.UPower', '/org/freedesktop/UPower', 'org.freedesktop.UPower')
@@ -216,27 +214,12 @@ class Backend:
                 and (self.connector / 'enabled').read_text().strip() == 'enabled'
                 and (self.backlight / 'bl_power').read_text().strip() == '0')
 
-    def environment(self):
-        runtime = Path('/run/user') / str(self.uid)
-        if runtime.is_symlink() or runtime.stat().st_uid != self.uid:
-            raise ValueError('invalid runtime directory')
-        sockets = [p for p in runtime.glob('wayland-*') if not p.is_symlink()
-                   and stat.S_ISSOCK(p.stat().st_mode) and p.stat().st_uid == self.uid]
-        if len(sockets) != 1 or not stat.S_ISSOCK((runtime / 'bus').stat().st_mode):
-            raise ValueError('unique Wayland session unavailable')
-        # A session socket alone does not prove it is Plasma.
-        session_bus = self.dbus.bus.BusConnection('unix:path=' + str(runtime / 'bus'))
-        if not session_bus.name_has_owner('org.kde.KWin'):
-            raise ValueError('KWin unavailable')
-        return dict(os.environ, XDG_RUNTIME_DIR=str(runtime), WAYLAND_DISPLAY=sockets[0].name,
-                    DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(runtime / 'bus'), QT_QPA_PLATFORM='wayland')
-
     def ready_outputs(self):
         if (self.connector / 'status').read_text().strip() != 'connected':
             raise ValueError('internal connector unavailable')
-        result = subprocess.run(['/usr/bin/kscreen-doctor', '--json'], env=self.environment(),
-                                capture_output=True, text=True, timeout=1, check=True)
-        require_internal_only(json.loads(result.stdout))
+        external = self.display.external_outputs(self.display.environment(), 'DSI-1', timeout=1)
+        if any(connected is True for connected, _ in external):
+            raise ValueError('external output connected')
         self.require_no_external_connector()
 
     def require_no_external_connector(self):
@@ -246,13 +229,19 @@ class Backend:
                 raise ValueError('external DRM connector connected')
 
     def turn_on(self):
-        # Plasma 6.8 has global DPMS and removed --dpms-excluded. Only act
-        # with the internal output alone, and recheck physical hotplug here.
+        # Recheck physical hotplug immediately before the global power request.
         self.require_no_external_connector()
-        result = subprocess.run(['/usr/bin/kscreen-doctor', '--dpms', 'on'], env=self.environment(),
-                                capture_output=True, text=True, timeout=2)
-        if result.returncode:
-            raise RuntimeError('kscreen-doctor: ' + (result.stderr or result.stdout)[-512:].strip())
+        self.display.power(self.display.environment(), 'on', timeout=2)
+
+
+def check(backend):
+    source = backend.source()
+    session = backend.session()
+    if session in (None, 'other-session'):
+        raise ValueError('active local Plasma Wayland session unavailable')
+    backend.ready_outputs()
+    log('check', session=session, lid_closed=backend.lid_closed(), success=backend.success(),
+        last_input_wake_source=source, internal_only=True, dpms_performed=False)
 
 
 def main():
@@ -263,14 +252,10 @@ def main():
     from dbus.mainloop.glib import DBusGMainLoop
     from gi.repository import GLib, GLibUnix
     DBusGMainLoop(set_as_default=True)
-    backend = Backend(dbus.SystemBus())
+    from liuqin_display_kscreen import KScreen
+    backend = Backend(dbus.SystemBus(), KScreen(os.getuid(), bus_connection=dbus.bus.BusConnection))
     if args.check:
-        session = backend.session()
-        if session in (None, 'other-session'):
-            raise ValueError('active local desktop session unavailable')
-        backend.ready_outputs()
-        log('check', session=session, lid_closed=backend.lid_closed(), success=backend.success(),
-            internal_only=True, dpms_performed=False)
+        check(backend)
         return
     controller = Controller(backend)
     loop = GLib.MainLoop()
