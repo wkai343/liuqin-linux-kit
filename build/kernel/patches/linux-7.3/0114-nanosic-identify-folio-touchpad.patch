@@ -1,0 +1,400 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Liuqin Linux Kit <kernel@localhost>
+Date: Sun, 29 Nov 2026 10:32:10 +0800
+Subject: [PATCH] HID: nanosic: identify the removable folio before exposing
+ its touchpad
+
+---
+ drivers/hid/hid-nanosic.c | 214 ++++++++++++++++++++++++++++++++------
+ 1 file changed, 181 insertions(+), 33 deletions(-)
+
+diff --git a/drivers/hid/hid-nanosic.c b/drivers/hid/hid-nanosic.c
+index 068f6ad6d..0d7fc41d5 100644
+--- a/drivers/hid/hid-nanosic.c
++++ b/drivers/hid/hid-nanosic.c
+@@ -11,7 +11,7 @@
+  * left for a driver is to unwrap frames and hand the reports to the HID core -
+  * which is exactly the shape of a transport driver.
+  *
+- * Four virtual HID devices are created rather than one, because the touchpad
++ * Separate virtual HID devices are used because the optional touchpad
+  * report descriptor contains Contact ID: hid_scan_input_usage() then puts that
+  * device in HID_GROUP_MULTITOUCH and hid-multitouch's wildcard match claims it,
+  * which is how the touchpad gets slots, palm rejection and gestures for free.
+@@ -37,6 +37,7 @@
+ #include <linux/cleanup.h>
+ #include <linux/ctype.h>
+ #include <linux/delay.h>
++#include <linux/devm-helpers.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/hid.h>
+ #include <linux/i2c.h>
+@@ -110,6 +111,14 @@ static const u8 nanosic_version_command[NANOSIC_VERSION_COMMAND_LEN] = {
+ #define NANOSIC_RESET_ASSERT_MS		100
+ #define NANOSIC_RESET_READY_MS		500
+ 
++/* Keypad GET_VERSION, including its payload length, zero argument and sum. */
++static const u8 nanosic_keyboard_version_command[NANOSIC_VERSION_COMMAND_LEN] = {
++	0x4c, 0x32, 0x00, 0x4e, 0x30, 0x80, 0x38, 0x01, 0x01, 0x00, 0x38,
++};
++
++#define NANOSIC_TYPE_UNKNOWN	(-1)
++#define NANOSIC_TYPE_RETRIES	3
++
+ /* Xiaomi NanoSic v2 A1: read keyboard connection/power state; sum 0xda. */
+ static const u8 nanosic_status_command[NANOSIC_VERSION_COMMAND_LEN] = {
+ 	0x4c, 0x32, 0x00, 0x4e, 0x31, 0x80, 0x38, 0xa1, 0x01, 0x01, 0xda,
+@@ -512,6 +521,9 @@ struct nanosic {
+ 	u8 keyboard_status;
+ 	u64 connection_reports;
+ 	u64 status_query_report;
++	struct delayed_work folio_work;
++	int keyboard_type;
++	unsigned int type_attempts;
+ 
+ 	struct gpio_desc *tablet_mode_gpio;
+ 	struct delayed_work posture_work;
+@@ -562,7 +574,7 @@ static void nanosic_release_inputs(struct nanosic *nano)
+ 	for (i = 0; i < ARRAY_SIZE(nanosic_packets); i++) {
+ 		const struct nanosic_packet *pkt = &nanosic_packets[i];
+ 
+-		if (pkt->dest < 0)
++		if (pkt->dest < 0 || !nano->hid[pkt->dest])
+ 			continue;
+ 		memset(report, 0, sizeof(report));
+ 		if (pkt->dest == NANOSIC_HID_TOUCHPAD) {
+@@ -1028,6 +1040,44 @@ static int nanosic_extract_firmware_version(const u8 *frame, size_t len,
+ 	return -ENOMSG;
+ }
+ 
++/* Xiaomi's liuqin IIC keyboard service tests these three type codes. */
++static bool nanosic_has_touchpad(int type)
++{
++	return type == 0x10 || type == 0x20 || type == 0x21;
++}
++
++static void nanosic_queue_folio(struct nanosic *nano, unsigned int delay_ms)
++{
++	lockdep_assert_held(&nano->lock);
++	if (!nano->suspended && !nano->posture_stopping)
++		mod_delayed_work(system_dfl_wq, &nano->folio_work,
++				 msecs_to_jiffies(delay_ms));
++}
++
++static void nanosic_parse_keyboard_type(struct nanosic *nano, const u8 *p, size_t len)
++{
++	unsigned int i, payload;
++	u8 sum = 0;
++
++	if (!nano->keyboard_connected || !nano->type_attempts ||
++	    nano->keyboard_type != NANOSIC_TYPE_UNKNOWN || len < 7 ||
++	    (p[0] != 0x22 && p[0] != 0x23 && p[0] != 0x24 && p[0] != 0x26) ||
++	    p[1] != 0x30 || p[2] != 0x38 || p[3] != 0x80 || p[4] != 0x01)
++		return;
++
++	payload = p[5];
++	if ((payload != 5 && payload < 8) || 6 + payload >= len)
++		return;
++	for (i = 0; i < 6 + payload; i++)
++		sum += p[i];
++	if (sum != p[i])
++		return;
++
++	/* Legacy five-byte replies identify a basic keyboard without a type field. */
++	nano->keyboard_type = payload == 5 ? 0x01 : p[13];
++	nanosic_queue_folio(nano, 0);
++}
++
+ /* The MCU reports real connector state independently of the cover magnets.
+  * NanoSic v2 source 0x38 -> host 0x80, A2 payload byte 4: bit 0 Connected.
+  * Validate the complete report boundary before reading this byte.
+@@ -1048,8 +1098,18 @@ static bool nanosic_parse_connection_status(struct nanosic *nano, const u8 *p,
+ 	nano->keyboard_connected = !!(p[9] & BIT(0));
+ 	nano->connection_known = true;
+ 	nano->connection_reports++;
+-	if (changed && !nano->keyboard_connected)
+-		nanosic_release_inputs(nano);
++	if (changed) {
++		if (!nano->keyboard_connected)
++			nanosic_release_inputs(nano);
++		nano->keyboard_type = NANOSIC_TYPE_UNKNOWN;
++		nano->type_attempts = 0;
++		nanosic_queue_folio(nano, 0);
++	} else if (nano->keyboard_connected && nano->keyboard_type == NANOSIC_TYPE_UNKNOWN &&
++		   (power_changed || !nano->type_attempts)) {
++		if (power_changed)
++			nano->type_attempts = 0;
++		nanosic_queue_folio(nano, 0);
++	}
+ 	nanosic_report_posture(nano);
+ 	if (changed)
+ 		kobject_uevent(&nano->client->dev.kobj, KOBJ_CHANGE);
+@@ -1100,6 +1160,7 @@ static void nanosic_parse_frame(struct nanosic *nano, u8 *frame, size_t len)
+ 		 * nothing to resynchronise on. Either way the frame ends here.
+ 		 */
+ 		if (!pkt) {
++			nanosic_parse_keyboard_type(nano, p, left);
+ 			if (nanosic_parse_connection_status(nano, p, left))
+ 				return;
+ 			dev_dbg(dev, "unhandled report 0x%02x\n", p[0]);
+@@ -1113,13 +1174,16 @@ static void nanosic_parse_frame(struct nanosic *nano, u8 *frame, size_t len)
+ 		}
+ 		nano->valid_report_count++;
+ 		nanosic_mark_led_ready(nano);
+-		if (pkt->dest < 0)
++		if (pkt->dest < 0) {
++			nanosic_parse_keyboard_type(nano, p, pkt->wire_len);
+ 			nanosic_parse_connection_status(nano, p, pkt->wire_len);
++		}
+ 
+ 		if (pkt->dest >= 0) {
+ 			nanosic_report_posture(nano);
+ 			/* A detached folio can leave reports queued in the bridge. */
+-			if (nano->input_muted ||
++			if (!nano->hid[pkt->dest] || nano->input_muted ||
++			    (pkt->dest == NANOSIC_HID_TOUCHPAD && !nanosic_has_touchpad(nano->keyboard_type)) ||
+ 			    (nano->connection_known && !nano->keyboard_connected))
+ 				goto next_packet;
+ 			if (pkt->dest == NANOSIC_HID_TOUCHPAD)
+@@ -1268,9 +1332,10 @@ static ssize_t keyboard_status_show(struct device *dev,
+ 	struct nanosic *nano = dev_get_drvdata(dev);
+ 
+ 	guard(mutex)(&nano->lock);
+-	return sysfs_emit(buf, "known=%d connected=%d flags=%u reports=%llu\n",
++	return sysfs_emit(buf, "known=%d connected=%d flags=%u reports=%llu type=%d\n",
+ 			  nano->connection_known, nano->keyboard_connected,
+-			  nano->keyboard_status, (unsigned long long)nano->connection_reports);
++			  nano->keyboard_status, (unsigned long long)nano->connection_reports,
++			  nano->keyboard_type);
+ }
+ static DEVICE_ATTR_RO(keyboard_status);
+ 
+@@ -1427,11 +1492,10 @@ static void nanosic_hid_close(struct hid_device *hid)
+ 
+ static int nanosic_hid_index(struct hid_device *hid)
+ {
+-	struct nanosic *nano = dev_get_drvdata(hid->dev.parent);
+ 	unsigned int i;
+ 
+ 	for (i = 0; i < NANOSIC_HID_COUNT; i++)
+-		if (nano->hid[i] == hid)
++		if (nanosic_hid_info[i].product == hid->product)
+ 			return i;
+ 
+ 	return -ENODEV;
+@@ -1452,8 +1516,6 @@ static int nanosic_hid_raw_request(struct hid_device *hid,
+ 				   unsigned char reportnum, u8 *buf, size_t len,
+ 				   unsigned char rtype, int reqtype)
+ {
+-	struct nanosic *nano = dev_get_drvdata(hid->dev.parent);
+-
+ 	/*
+ 	 * The private framing has no request/response channel for HID at all,
+ 	 * so the one request that can be served is the one hid-multitouch
+@@ -1461,7 +1523,7 @@ static int nanosic_hid_raw_request(struct hid_device *hid,
+ 	 * descriptor above rather than of the hardware, and answering it here
+ 	 * is what keeps the slot count at three.
+ 	 */
+-	if (hid == nano->hid[NANOSIC_HID_TOUCHPAD] && len >= 2 &&
++	if (nanosic_hid_index(hid) == NANOSIC_HID_TOUCHPAD && len >= 2 &&
+ 	    rtype == HID_FEATURE_REPORT && reqtype == HID_REQ_GET_REPORT &&
+ 	    reportnum == NANOSIC_ID_TOUCHPAD) {
+ 		buf[0] = NANOSIC_ID_TOUCHPAD;
+@@ -1525,42 +1587,117 @@ static void nanosic_destroy_hid(void *data)
+ 			hid_destroy_device(nano->hid[i]);
+ }
+ 
+-static int nanosic_register_hid(struct nanosic *nano)
++static struct hid_device *nanosic_add_hid(struct nanosic *nano, unsigned int index)
+ {
+ 	struct device *dev = &nano->client->dev;
++	const struct nanosic_hid_info *info = &nanosic_hid_info[index];
++	struct hid_device *hid;
++	int ret;
++
++	hid = hid_allocate_device();
++	if (IS_ERR(hid))
++		return hid;
++
++	hid->ll_driver = &nanosic_hid_ll_driver;
++	hid->dev.parent = dev;
++	hid->bus = BUS_I2C;
++	hid->vendor = NANOSIC_VENDOR_ID;
++	hid->product = info->product;
++	strscpy(hid->name, info->name, sizeof(hid->name));
++	snprintf(hid->phys, sizeof(hid->phys), "%s/input%u", dev_name(dev), index);
++
++	ret = hid_add_device(hid);
++	if (ret) {
++		hid_destroy_device(hid);
++		return ERR_PTR(dev_err_probe(dev, ret, "failed to add %s\n", info->name));
++	}
++	return hid;
++}
++
++static int nanosic_register_hid(struct nanosic *nano)
++{
+ 	unsigned int i;
+ 	int ret;
+ 
+-	ret = devm_add_action_or_reset(dev, nanosic_destroy_hid, nano);
++	ret = devm_add_action_or_reset(&nano->client->dev, nanosic_destroy_hid, nano);
+ 	if (ret)
+ 		return ret;
+ 
+ 	for (i = 0; i < NANOSIC_HID_COUNT; i++) {
+-		const struct nanosic_hid_info *info = &nanosic_hid_info[i];
+ 		struct hid_device *hid;
+ 
+-		hid = hid_allocate_device();
++		if (i == NANOSIC_HID_TOUCHPAD)
++			continue;
++		hid = nanosic_add_hid(nano, i);
+ 		if (IS_ERR(hid))
+ 			return PTR_ERR(hid);
+-
+ 		nano->hid[i] = hid;
+-		hid->ll_driver = &nanosic_hid_ll_driver;
+-		hid->dev.parent = dev;
+-		hid->bus = BUS_I2C;
+-		hid->vendor = NANOSIC_VENDOR_ID;
+-		hid->product = info->product;
++	}
++	return 0;
++}
+ 
+-		strscpy(hid->name, info->name, sizeof(hid->name));
+-		snprintf(hid->phys, sizeof(hid->phys), "%s/input%u",
+-			 dev_name(dev), i);
++static void nanosic_query_keyboard_type(struct nanosic *nano)
++{
++	struct i2c_msg msg = {
++		.addr = nano->client->addr,
++		.len = sizeof(nanosic_keyboard_version_command),
++		.buf = (u8 *)nanosic_keyboard_version_command,
++	};
++	bool was_awake = nano->awake;
++	int ret;
+ 
+-		ret = hid_add_device(hid);
+-		if (ret)
+-			return dev_err_probe(dev, ret,
+-					     "failed to add %s\n", info->name);
++	if (nano->type_attempts >= NANOSIC_TYPE_RETRIES)
++		return;
++	nano->type_attempts++;
++	nanosic_wake(nano);
++	if (!was_awake)
++		usleep_range(NANOSIC_I2C_RETRY_US, NANOSIC_I2C_RETRY_US + 500);
++	ret = nanosic_i2c_transfer(nano, &msg, 1, NANOSIC_I2C_VERSION_WRITE);
++	if (!ret) {
++		usleep_range(10000, 10500);
++		if (!nanosic_read_frame(nano, NANOSIC_I2C_DATA_READ))
++			nanosic_parse_frame(nano, nano->rxbuf, sizeof(nano->rxbuf));
+ 	}
++	if (nano->keyboard_connected && nano->keyboard_type == NANOSIC_TYPE_UNKNOWN &&
++	    nano->type_attempts < NANOSIC_TYPE_RETRIES)
++		nanosic_queue_folio(nano, 200);
++}
+ 
+-	return 0;
++static void nanosic_folio_work(struct work_struct *work)
++{
++	struct nanosic *nano = container_of(to_delayed_work(work), struct nanosic, folio_work);
++	struct hid_device *hid;
++	bool wanted;
++
++	scoped_guard(mutex, &nano->lock) {
++		if (nano->suspended || nano->posture_stopping)
++			return;
++		if (nano->keyboard_connected && nano->keyboard_type == NANOSIC_TYPE_UNKNOWN)
++			nanosic_query_keyboard_type(nano);
++		wanted = nanosic_has_touchpad(nano->keyboard_type);
++		hid = nano->hid[NANOSIC_HID_TOUCHPAD];
++		if (wanted == !!hid)
++			return;
++		nano->hid[NANOSIC_HID_TOUCHPAD] = NULL;
++		memset(nano->last_touchpad, 0, sizeof(nano->last_touchpad));
++	}
++
++	/* Never hold the transport mutex across HID driver probe or removal. */
++	if (hid) {
++		hid_destroy_device(hid);
++		return;
++	}
++	hid = nanosic_add_hid(nano, NANOSIC_HID_TOUCHPAD);
++	if (IS_ERR(hid))
++		return;
++	scoped_guard(mutex, &nano->lock) {
++		if (!nano->suspended && !nano->posture_stopping &&
++		    nanosic_has_touchpad(nano->keyboard_type)) {
++			nano->hid[NANOSIC_HID_TOUCHPAD] = hid;
++			return;
++		}
++	}
++	hid_destroy_device(hid);
+ }
+ 
+ static void nanosic_power_off(void *data)
+@@ -1724,7 +1861,8 @@ static int nanosic_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
+-	/* The HID devices must exist before an interrupt can feed them. */
++	/* Register the fixed interfaces before accepting input. */
++	nano->keyboard_type = NANOSIC_TYPE_UNKNOWN;
+ 	ret = nanosic_register_hid(nano);
+ 	if (ret)
+ 		return ret;
+@@ -1749,6 +1887,11 @@ static int nanosic_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "failed to observe folio posture\n");
+ 
++	/* Release after the IRQs and before unregistering the input devices. */
++	ret = devm_delayed_work_autocancel(dev, &nano->folio_work, nanosic_folio_work);
++	if (ret)
++		return ret;
++
+ 	/*
+ 	 * The vendor device tree hands request_threaded_irq() a flag word of
+ 	 * IRQF_NO_SUSPEND | IRQF_ONESHOT | IRQF_TRIGGER_RISING verbatim. The
+@@ -1771,7 +1914,7 @@ static int nanosic_probe(struct i2c_client *client)
+ 	if (ret)
+ 		return ret;
+ 
+-	/* Attribute reads are the only path which issues a version request. */
++	/* Start the bridge status query after the input devices are ready. */
+ 	ret = sysfs_create_group(&dev->kobj, &nanosic_attr_group);
+ 	if (!ret) {
+ 		guard(mutex)(&nano->lock);
+@@ -1810,11 +1953,14 @@ static int nanosic_suspend(struct device *dev)
+ 	scoped_guard(mutex, &nano->lock) {
+ 		WRITE_ONCE(nano->suspended, true);
+ 		nanosic_release_inputs(nano);
++		nano->keyboard_type = NANOSIC_TYPE_UNKNOWN;
++		nano->type_attempts = 0;
+ 		nano->caps_lock_valid = false;
+ 		nano->led_transport_ready = false;
+ 		gpiod_set_value_cansleep(nano->wake_gpio, 0);
+ 		nano->awake = false;
+ 	}
++	cancel_delayed_work_sync(&nano->folio_work);
+ 	cancel_delayed_work_sync(&nano->posture_work);
+ 	cancel_work_sync(&nano->lid_work);
+ 	cancel_delayed_work_sync(&nano->idle_work);
+@@ -1836,6 +1982,7 @@ static int nanosic_suspend(struct device *dev)
+ 		WRITE_ONCE(nano->suspended, false);
+ 		nanosic_refresh_posture(nano);
+ 		nano->status_attempts = 0;
++		nanosic_queue_folio(nano, 200);
+ 		mod_delayed_work(system_dfl_wq, &nano->status_work, msecs_to_jiffies(200));
+ 		nanosic_wake(nano);
+ 		if (nano->data_pending) {
+@@ -1864,6 +2011,7 @@ static int nanosic_resume(struct device *dev)
+ 		WRITE_ONCE(nano->suspended, false);
+ 		nanosic_refresh_posture(nano);
+ 		nano->status_attempts = 0;
++		nanosic_queue_folio(nano, 200);
+ 		mod_delayed_work(system_dfl_wq, &nano->status_work, msecs_to_jiffies(200));
+ 		nanosic_wake(nano);
+ 		if (nano->data_pending) {

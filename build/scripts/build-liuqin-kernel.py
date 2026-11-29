@@ -48,6 +48,7 @@ def main():
     lock = json.loads(source_lock_bytes)
     sys.path.insert(0,str(project/'build/lib'))
     import arm64_alignment
+    import folio_power
     alignment=lock.get('load_alignment')
     if alignment not in (None,arm64_alignment.PROTOCOL):
         parser.error('unsupported ARM64 load-alignment protocol')
@@ -84,6 +85,7 @@ def main():
         'compiler': str(Path(compiler).resolve()), 'compiler_sha256': digest(compiler),
         'compiler_version': output(compiler, '--version'),
         'builder_sha256': digest(__file__),
+        'folio_power': folio_power.inputs(),
     }
     if alignment:
         identity['load_alignment_inputs']=arm64_alignment.inputs()
@@ -99,7 +101,7 @@ def main():
         if stamp.exists():
             previous = json.loads(stamp.read_text())
             # Kbuild tracks source changes on the same base; keep those builds incremental.
-            compatible = lambda data: {k: v for k, v in data.items() if k not in ('commit', 'fragments')}
+            compatible = lambda data: {k: v for k, v in data.items() if k not in ('commit', 'fragments', 'folio_power')}
             if compatible(previous) != compatible(identity):
                 parser.error('build inputs changed; use a new --out directory')
         elif any(p.name != '.build.lock' for p in out.iterdir()):
@@ -140,6 +142,9 @@ def main():
                                'Image', lock['dtb'], 'modules'], env=env, check=True)
         subprocess.run(make + ['modules_install', 'INSTALL_MOD_PATH=' + str(out / 'modules')],
                        env=env, check=True)
+        folio_power.install(make, out, out / 'folio-power', out / 'modules', env)
+        if folio_power.inputs() != identity['folio_power']:
+            parser.error('folio maintenance module inputs changed during build')
         if output('git', '-C', str(source), 'rev-parse', 'HEAD') != lock['commit'] or output(
                 'git', '-C', str(source), 'status', '--porcelain', '--untracked-files=normal'):
             identity['invalidated'] = 'source changed during build'
@@ -158,7 +163,7 @@ def main():
                  '.config', 'vmlinux', 'System.map']
         public_info = {key: identity[key] for key in
                        ('commit', 'fragments', 'compiler_sha256',
-                        'compiler_version', 'builder_sha256')}
+                        'compiler_version', 'builder_sha256', 'folio_power')}
         public_info['config_sha256'] = config_sha256
         public_info.update(product_kernel_commit=pinned_commit,
                            build_kind='custom' if args.custom else ('development' if args.revision else 'product-input'))

@@ -1,0 +1,110 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: MIT
+import locale
+from pathlib import Path
+import sys
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("AyatanaAppIndicator3", "0.1")
+gi.require_version("GUdev", "1.0")
+from gi.repository import AyatanaAppIndicator3 as Indicator, Gio, GLib, Gtk, GUdev
+
+BRIDGE = Path("/sys/bus/i2c/devices/4-004c")
+STATE = Path("/var/lib/liuqin-folio-keys/custom")
+CHINESE = (locale.getlocale()[0] or "").startswith("zh")
+TITLE = "磁吸键盘" if CHINESE else "Magnetic Keyboard"
+LABELS = {
+    "factory": "原厂模式 · 亮度和多媒体键" if CHINESE else "Factory · Brightness and media keys",
+    "custom": "自定义模式 · 功能键" if CHINESE else "Custom · Function keys",
+}
+
+
+class FolioTray:
+    def __init__(self):
+        self.indicator = Indicator.Indicator.new(
+            "liuqin-folio-keys", "liuqin-folio-fn-symbolic", Indicator.IndicatorCategory.HARDWARE)
+        self.indicator.set_title(TITLE)
+        self.menu = Gtk.Menu()
+        self.items = {}
+        self.updating = False
+        self.writing = False
+        self.retry = 0
+        first = None
+        for mode, label in LABELS.items():
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(first, label)
+            if first is None:
+                first = item
+            item.connect("activate", self.select, mode)
+            self.items[mode] = item
+            self.menu.append(item)
+        self.menu.show_all()
+        self.indicator.set_menu(self.menu)
+        self.client = GUdev.Client.new(["i2c", "input"])
+        self.client.connect("uevent", self.uevent)
+        self.monitor = Gio.File.new_for_path(str(STATE.parent)).monitor_directory(
+            Gio.FileMonitorFlags.NONE, None)
+        self.monitor.connect("changed", lambda *_: self.refresh())
+        self.refresh()
+
+    def uevent(self, client, action, device):
+        path = device.get_sysfs_path()
+        if path and (path.endswith("/4-004c") or "/4-004c/" in path):
+            self.refresh()
+
+    def refresh(self):
+        try:
+            status = dict(item.split("=") for item in (BRIDGE / "keyboard_status").read_text().split())
+        except FileNotFoundError:
+            status = {}
+        connected = status.get("connected") == "1"
+        basic = connected and status.get("type") == "2"
+        # The bridge identifies the model shortly after the connection uevent.
+        if connected and status.get("type") == "-1" and not self.retry:
+            self.retry = GLib.timeout_add_seconds(2, self.retry_identification)
+        mode = "custom" if STATE.exists() else "factory"
+        self.updating = True
+        self.items[mode].set_active(True)
+        self.updating = False
+        self.indicator.set_status(Indicator.IndicatorStatus.ACTIVE if basic else Indicator.IndicatorStatus.PASSIVE)
+
+    def retry_identification(self):
+        self.retry = 0
+        self.refresh()
+        return GLib.SOURCE_REMOVE
+
+    def select(self, item, mode):
+        if self.updating or self.writing or not item.get_active():
+            return
+        if (mode == "custom") == STATE.exists():
+            return
+        self.writing = True
+        self.menu.set_sensitive(False)
+        try:
+            process = Gio.Subprocess.new(["/usr/bin/pkexec", "/usr/libexec/liuqin-folio-keys", mode],
+                                         Gio.SubprocessFlags.NONE)
+            process.wait_check_async(None, self.completed)
+        except GLib.Error as error:
+            self.finish(error)
+
+    def completed(self, process, result):
+        try:
+            process.wait_check_finish(result)
+        except GLib.Error as error:
+            self.finish(error)
+        else:
+            self.finish(None)
+
+    def finish(self, error):
+        self.writing = False
+        self.menu.set_sensitive(True)
+        self.refresh()
+        if error:
+            print(error, file=sys.stderr, flush=True)
+            message = "切换失败，请重试。" if CHINESE else "Could not switch modes. Try again."
+            Gio.Subprocess.new(["notify-send", "--app-name", TITLE, TITLE, message], Gio.SubprocessFlags.NONE)
+
+
+if __name__ == "__main__":
+    tray = FolioTray()
+    Gtk.main()

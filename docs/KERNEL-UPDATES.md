@@ -25,7 +25,7 @@ RPM 事务钩子的自动写入、故障恢复及其他布局仍需分别验收�
 按 [构建指南](BUILD.md) 修改并提交内核源码或配置，更新 `build.json` 中的版本：
 
 - 每次发布提高 `package_version`。
-- 源码或配置改变时更换 `kernel_localversion`；release 只用小写字母、数字、点、加号和连字符，并包含 `liuqin`。
+- 内核源码、配置或随包构建的磁吸键盘维护模块改变时更换 `kernel_localversion`。release 只用小写字母、数字、点、加号和连字符，并包含 `liuqin`。
 - 仅改变引导打包或压缩时可保留 release，但仍提高包版本。
 
 首次安装执行 `devbox run build`。已有系统仅需生成升级包：

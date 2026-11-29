@@ -54,9 +54,36 @@ M81 的原厂 UFS 节点列出 TX0、RX0 和 RX1 三个符号时钟。小米驱�
 | 背光与 CABC：`ktz8866`、面板命令 | 已实现亮度曲线、首帧背光与调光 | 手动亮度、普通亮灭屏实机 | 待解决：启动接管短暂黑屏；待验证：CABC 观感与功耗 |
 | 触控：`nt36523/nt36xxx` | 已实现面板固件选择、共享 TDDI 顺序、校准保护与看门狗诊断 | 天马点击、滑动、普通熄屏恢复及四档切换实机 | 待验证：华星、长期唤醒与异常恢复，见[触控时序](DISPLAY.md#显示与触摸恢复时序) |
 | 手写笔：`NVTCapacitivePen` | 已实现坐标精度、压感、报文计数及笔唤醒故障隔离 | 戴尔 PN7522W 在 120 Hz、在线切入的 60 Hz 有基本输入 | 已知限制：90/144 Hz 无笔事件，暂不排查；待验证：其他笔、侧键、防误触与睡眠恢复 |
-| 磁吸键盘/触控板：`hid-nanosic` | 已接入按键、Caps Lock、合盖/背折屏蔽、150 ms 防抖与残留报文过滤；按原厂方式持续处理 GPIO46 状态中断，睡眠时保留双中断唤醒 | 基础输入、接卸/平板模式实机；临时内核覆盖静置/快速/按键后的睡眠、按键唤醒与禁用策略、重绑定后的实际按键；默认内核普通重启后核对 GPIO46 持续启用及 RTC 睡眠恢复；防抖、输入隔离与中断生命周期有离线检查 | 旧版偶发 GPIO46 提前打断 s2idle 未稳定复现，改动后短测未再出现；长期待机、多指手势、快速反复接卸及睡眠中姿态变化待验证 |
+| 磁吸键盘/触控板：`hid-nanosic` | 已接入按键、Caps Lock、合盖/背折屏蔽、150 ms 防抖与残留报文过滤；按原厂方式持续处理 GPIO46 状态中断，睡眠时保留双中断唤醒 | 普通款型号识别、KDE 鼠标列表移除 `Xiaomi Mouse`、触摸板入口隐藏、基础输入、接卸/平板模式实机；临时内核覆盖静置/快速/按键后的睡眠、按键唤醒与禁用策略、重绑定后的实际按键；默认内核普通重启后核对 GPIO46 持续启用及 RTC 睡眠恢复；防抖、输入隔离与中断生命周期有离线检查 | 旧版偶发 GPIO46 提前打断 s2idle 未稳定复现，改动后短测未再出现；带触摸板款的接入与多指手势、长期待机、快速反复接卸及睡眠中姿态变化待实机验证 |
 | 指纹：FPC1264 SPI、IRQ 接口 | 已接入 `fpc1264_spi_diag` 与配套 QSEE 通路 | 随用户态录入/认证覆盖，见[指纹](FINGERPRINT.md) | 待解决：偶发识别失败；待验证：反复休眠和异常恢复 |
 | 电源/音量键、霍尔开关 | 已接入按键及合盖/平板模式事件 | 按键、亮屏与键盘姿态基本操作 | 待验证：所有状态下的唤醒、抖动与事件丢失 |
+
+### 磁吸键盘型号与触摸板
+
+磁吸键盘接入后，`hid-nanosic` 向键盘控制器查询型号。普通款保留键盘和多媒体键。`Xiaomi Consumer` 的 HID 描述符将水平滚动（AC Pan，`0x238`）对应的选择值留空，保留其他功能键的原有编码。识别到带触摸板款后，驱动使用包含 AC Pan 的原厂描述符，并注册两个指针设备：`Xiaomi Mouse` 接收相对位移、按键和滚轮报告（`0x02`），`Xiaomi Touch` 接收多指触点报告（`0x19`）。拔下键盘时，驱动移除这两个设备。独立触屏继续由 NVT 驱动提供。KDE Plasma 6.8 的系统设置会按 KWin 识别到的触摸板数量更新默认侧栏。搜索仍可找到该页面。[KDE 触摸板模块](https://invent.kde.org/plasma/plasma-desktop/-/blob/v6.8.3/kcms/touchpad/touchpadmoduledata.cpp) · [系统设置过滤规则](https://invent.kde.org/plasma/systemsettings/-/blob/v6.8.3/app/MenuProxyModel.cpp)
+
+型号协议来自本项目锁定的国行原厂 ROM，在 `system_ext/framework/miui-services.jar` 中可核对 `IICCommandMaker.getVersionCommand`、`IICProtocolDispatcher.parseKeyboardInfo` 和 `MiuiKeyboardUtil.hasTouchpad`。键盘版本回复中的型号字段是子报文的第 13 字节（从 0 计数）。Liuqin 的普通款为 `0x02`，带触摸板款为 `0x20`。原厂也将 `0x10`、`0x21` 归为带触摸板的型号。
+
+在运行新驱动的平板上，可分别接上两种键盘，查看 `/sys/bus/i2c/devices/4-004c/keyboard_status` 的 `connected` 和十进制 `type`（`-1` 表示型号未知），再比对 `libinput list-devices` 中的 `Xiaomi Mouse` 和 `Xiaomi Touch`。普通款的 `Xiaomi Consumer` 应只列出 `keyboard` 能力，带触摸板款还应列出 `pointer`。离线协议和拔插测试可运行 `devbox run -- python3 tests/input/nanosic-folio.py`。
+
+### KDE 磁吸键盘快捷键
+
+接上普通款磁吸键盘后，点 KDE 系统托盘里标有 **Fn** 的键帽图标，选择原厂或自定义模式。首次使用默认为原厂模式。
+
+| 组合 | 原厂模式 | 自定义模式 |
+| --- | --- | --- |
+| `Fn + 1`、`Fn + 2` | 降低、提高亮度 | F1、F2 |
+| `Fn + 3` 至 `Fn + 6` | 数字 3 至 6 | 数字 3 至 6 |
+| `Fn + 7`、`Fn + 8`、`Fn + 9` | 上一曲、播放/暂停、下一曲 | F7、F8、F9 |
+| `Fn + 0` | 静音 | F10 |
+| `Fn + -` | 音量减 | F11 |
+| `Fn + =` | 音量加 | F12 |
+
+`Xiaomi Consumer` 上报亮度、媒体和音量键。自定义模式只重映射这个接口的 HID usage。普通数字行、Esc 和平板侧边音量键各自走原有输入设备。使用原厂键盘固件时，这把键盘通过 `Xiaomi Keyboard` 上报 `Fn + 3` 至 `Fn + 6`，键码和修饰键与单按数字时相同。选项保存在平板上，udev 在多媒体接口重新出现时应用它，托盘在键盘拔下时隐藏。
+
+验证时可用 `evtest` 分别选择 `Xiaomi Consumer` 和 `Xiaomi Keyboard`，在两种模式下核对表中各组合的按下和松开事件，再拔插键盘确认托盘勾选的模式。
+
+Fedora 镜像内置普通款键盘的刷写工具和两份固件。自定义固件可让键盘直接上报 F3 至 F6、反引号和 Delete。离线刷写和回刷命令见[磁吸键盘固件工具](../device/folio-firmware/README.md)。
 
 ### 键盘状态中断与睡眠
 

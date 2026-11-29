@@ -13,6 +13,15 @@ the source materials required by the licenses of the distributed components.
 The M81 stock ROM cited below is Xiaomi OS2.0.6.0.VMYCNXM.
 shared/liuqin-rom-images.json records its image digests.
 
+Folio keyboard firmware
+----------------------
+
+device/folio-firmware/images/stock.bin comes from the M81 ROM's
+/vendor/etc/Keyboard_Upgrade_0x02.bin. custom.bin is a modified copy with
+changes to the Fn key mappings. Both contain proprietary Xiaomi keyboard
+firmware. The liuqin-folio-fw RPM includes these images for the WNF176
+type 0x02 keyboard. See device/folio-firmware/README.md for checksums.
+
 Kernel
 ------
 

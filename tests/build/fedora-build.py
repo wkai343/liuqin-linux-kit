@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -29,6 +30,22 @@ board=importlib.util.module_from_spec(spec);spec.loader.exec_module(board)
 class FedoraTests(unittest.TestCase):
     def setUp(self):self.temp=tempfile.TemporaryDirectory();self.work=Path(self.temp.name)
     def tearDown(self):self.temp.cleanup()
+
+    @unittest.skipUnless(shutil.which('rpmbuild') and shutil.which('rpm'), 'RPM tools unavailable')
+    def test_folio_rpm_contains_both_default_images_and_no_install_scripts(self):
+        root = self.work / 'payload'
+        package = board.folio_rpm(root, '1.0', self.work / 'rpms')
+        listing = subprocess.check_output(['rpm', '-qpl', package], text=True).splitlines()
+        command = '/usr/local/bin/liuqin-folio-fw'
+        self.assertIn(command, listing)
+        self.assertTrue(os.access(root / command.lstrip('/'), os.X_OK))
+        tool = runpy.run_path(str(root / command.lstrip('/')))
+        for key in ('STOCK', 'CUSTOM'):
+            path = tool[key]
+            self.assertIn(str(path), listing)
+            source = PROJECT / 'device/folio-firmware/images' / path.name
+            self.assertEqual((root / path.relative_to('/')).read_bytes(), source.read_bytes())
+        self.assertEqual(subprocess.check_output(['rpm', '-qp', '--scripts', package]), b'')
 
     def test_plasma_light_curve_is_desktop_only_and_preserves_user_configuration(self):
         root=self.work/'root';root.mkdir()

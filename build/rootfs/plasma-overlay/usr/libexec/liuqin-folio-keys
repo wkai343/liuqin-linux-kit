@@ -1,0 +1,100 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: MIT
+"""Apply the folio's Consumer key mappings before libinput opens the device."""
+import fcntl
+import os
+from pathlib import Path
+import struct
+import sys
+import time
+
+BRIDGE = Path("/sys/bus/i2c/devices/4-004c")
+DRIVER = Path("/sys/bus/hid/drivers/hid-generic")
+STATE = Path("/var/lib/liuqin-folio-keys/custom")
+KEYMAP = struct.Struct("=BBHI32s")  # struct input_keymap_entry
+GET_KEYCODE = 0x80284504            # EVIOCGKEYCODE_V2 on arm64
+# HID Consumer usage, stock Linux keycode, custom Linux keycode
+MAPPINGS = (
+    (0xC0070, 224, 59),  # Fn+1: brightness down -> F1
+    (0xC006F, 225, 60),  # Fn+2: brightness up -> F2
+    (0xC00B6, 165, 65),  # Fn+7: previous track -> F7
+    (0xC00CD, 164, 66),  # Fn+8: play/pause -> F8
+    (0xC00B5, 163, 67),  # Fn+9: next track -> F9
+    (0xC00E2, 113, 68),  # Fn+0: mute -> F10
+    (0xC00EA, 114, 87),  # Fn+-: volume down -> F11
+    (0xC00E9, 115, 88),  # Fn+=: volume up -> F12
+)
+MODES = {"factory": tuple(stock for _, stock, _ in MAPPINGS),
+         "custom": tuple(custom for _, _, custom in MAPPINGS)}
+
+
+def keycodes(hid):
+    for event in hid.glob("input/input*/event*"):
+        try:
+            with (Path("/dev/input") / event.name).open("rb", buffering=0) as device:
+                result = []
+                for usage, _, _ in MAPPINGS:
+                    entry = bytearray(KEYMAP.pack(0, 4, 0, 0, struct.pack("=I", usage)))
+                    fcntl.ioctl(device, GET_KEYCODE, entry)
+                    result.append(KEYMAP.unpack(entry)[3])
+                return tuple(result)
+        except FileNotFoundError:
+            continue
+    return ()
+
+
+def apply(mode):
+    hid = next(BRIDGE.glob("0018:15D9:00A4.*"), None)
+    if hid is None:
+        return  # udev applies the saved mode when the device appears.
+    relative_axes = next(hid.glob("input/input*/capabilities/rel"), None)
+    if relative_axes is not None and relative_axes.read_text().strip() != "0":
+        return
+    if keycodes(hid) == MODES[mode]:
+        return
+    # libinput caches a device's capabilities. Reprobe just this HID child so
+    # newly mapped keys are visible even to an already running compositor.
+    binding = hid / "driver"
+    if binding.is_symlink():
+        if binding.resolve() != DRIVER.resolve():
+            raise RuntimeError("Unexpected Consumer HID driver")
+        (DRIVER / "unbind").write_text(hid.name)
+    if hid.exists():
+        (DRIVER / "bind").write_text(hid.name)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if not hid.exists() or keycodes(hid) == MODES[mode]:
+            return
+        time.sleep(0.05)
+    raise RuntimeError("Consumer HID keymap did not become ready")
+
+
+def persist(mode):
+    if mode == "custom":
+        STATE.touch()
+    else:
+        STATE.unlink(missing_ok=True)
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in MODES:
+        sys.exit("Expected factory or custom")
+    mode = sys.argv[1]
+    STATE.parent.mkdir(mode=0o755, exist_ok=True)
+    lock = os.open(STATE.parent, os.O_DIRECTORY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        previous = "custom" if STATE.exists() else "factory"
+        persist(mode)
+        try:
+            apply(mode)
+        except (OSError, RuntimeError):
+            persist(previous)
+            apply(previous)
+            raise
+    finally:
+        os.close(lock)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Liuqin Linux Kit <kernel@localhost>
+Date: Sun, 29 Nov 2026 11:14:26 +0800
+Subject: [PATCH] HID: nanosic: register the mouse channel only for touchpad
+ folios
+
+The basic keyboard also uses the WN8030 bridge, whose fixed mouse descriptor makes an idle mouse appear in userspace. Manage this channel with the touchpad after the existing folio type query. Filter stale pointer reports during detach and keep both original report formats for the touchpad models.
+---
+ drivers/hid/hid-nanosic.c | 41 ++++++++++++++++++++++++++++-----------
+ 1 file changed, 30 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/hid/hid-nanosic.c b/drivers/hid/hid-nanosic.c
+index 0d7fc41d5..2b5393776 100644
+--- a/drivers/hid/hid-nanosic.c
++++ b/drivers/hid/hid-nanosic.c
+@@ -1046,6 +1046,11 @@ static bool nanosic_has_touchpad(int type)
+ 	return type == 0x10 || type == 0x20 || type == 0x21;
+ }
+ 
++static bool nanosic_is_folio_pointer(enum nanosic_hid_index index)
++{
++	return index == NANOSIC_HID_MOUSE || index == NANOSIC_HID_TOUCHPAD;
++}
++
+ static void nanosic_queue_folio(struct nanosic *nano, unsigned int delay_ms)
+ {
+ 	lockdep_assert_held(&nano->lock);
+@@ -1183,7 +1188,8 @@ static void nanosic_parse_frame(struct nanosic *nano, u8 *frame, size_t len)
+ 			nanosic_report_posture(nano);
+ 			/* A detached folio can leave reports queued in the bridge. */
+ 			if (!nano->hid[pkt->dest] || nano->input_muted ||
+-			    (pkt->dest == NANOSIC_HID_TOUCHPAD && !nanosic_has_touchpad(nano->keyboard_type)) ||
++			    (nanosic_is_folio_pointer(pkt->dest) &&
++			     !nanosic_has_touchpad(nano->keyboard_type)) ||
+ 			    (nano->connection_known && !nano->keyboard_connected))
+ 				goto next_packet;
+ 			if (pkt->dest == NANOSIC_HID_TOUCHPAD)
+@@ -1626,7 +1632,7 @@ static int nanosic_register_hid(struct nanosic *nano)
+ 	for (i = 0; i < NANOSIC_HID_COUNT; i++) {
+ 		struct hid_device *hid;
+ 
+-		if (i == NANOSIC_HID_TOUCHPAD)
++		if (nanosic_is_folio_pointer(i))
+ 			continue;
+ 		hid = nanosic_add_hid(nano, i);
+ 		if (IS_ERR(hid))
+@@ -1663,23 +1669,21 @@ static void nanosic_query_keyboard_type(struct nanosic *nano)
+ 		nanosic_queue_folio(nano, 200);
+ }
+ 
+-static void nanosic_folio_work(struct work_struct *work)
++static void nanosic_sync_folio_pointer(struct nanosic *nano, enum nanosic_hid_index index)
+ {
+-	struct nanosic *nano = container_of(to_delayed_work(work), struct nanosic, folio_work);
+ 	struct hid_device *hid;
+ 	bool wanted;
+ 
+ 	scoped_guard(mutex, &nano->lock) {
+ 		if (nano->suspended || nano->posture_stopping)
+ 			return;
+-		if (nano->keyboard_connected && nano->keyboard_type == NANOSIC_TYPE_UNKNOWN)
+-			nanosic_query_keyboard_type(nano);
+ 		wanted = nanosic_has_touchpad(nano->keyboard_type);
+-		hid = nano->hid[NANOSIC_HID_TOUCHPAD];
++		hid = nano->hid[index];
+ 		if (wanted == !!hid)
+ 			return;
+-		nano->hid[NANOSIC_HID_TOUCHPAD] = NULL;
+-		memset(nano->last_touchpad, 0, sizeof(nano->last_touchpad));
++		nano->hid[index] = NULL;
++		if (index == NANOSIC_HID_TOUCHPAD)
++			memset(nano->last_touchpad, 0, sizeof(nano->last_touchpad));
+ 	}
+ 
+ 	/* Never hold the transport mutex across HID driver probe or removal. */
+@@ -1687,19 +1691,34 @@ static void nanosic_folio_work(struct work_struct *work)
+ 		hid_destroy_device(hid);
+ 		return;
+ 	}
+-	hid = nanosic_add_hid(nano, NANOSIC_HID_TOUCHPAD);
++	hid = nanosic_add_hid(nano, index);
+ 	if (IS_ERR(hid))
+ 		return;
+ 	scoped_guard(mutex, &nano->lock) {
+ 		if (!nano->suspended && !nano->posture_stopping &&
+ 		    nanosic_has_touchpad(nano->keyboard_type)) {
+-			nano->hid[NANOSIC_HID_TOUCHPAD] = hid;
++			nano->hid[index] = hid;
+ 			return;
+ 		}
+ 	}
+ 	hid_destroy_device(hid);
+ }
+ 
++static void nanosic_folio_work(struct work_struct *work)
++{
++	struct nanosic *nano = container_of(to_delayed_work(work), struct nanosic, folio_work);
++
++	scoped_guard(mutex, &nano->lock) {
++		if (nano->suspended || nano->posture_stopping)
++			return;
++		if (nano->keyboard_connected && nano->keyboard_type == NANOSIC_TYPE_UNKNOWN)
++			nanosic_query_keyboard_type(nano);
++	}
++
++	nanosic_sync_folio_pointer(nano, NANOSIC_HID_TOUCHPAD);
++	nanosic_sync_folio_pointer(nano, NANOSIC_HID_MOUSE);
++}
++
+ static void nanosic_power_off(void *data)
+ {
+ 	struct nanosic *nano = data;

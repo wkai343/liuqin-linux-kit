@@ -577,7 +577,10 @@ def main():
                 # The standalone builder also accepts previously built sensor RPMs.
                 if (root/SENSOR_CLAIM_RULE).is_file():
                     stage_sensor_policy(root)
-                if data.get('overlay'):common.overlay(data['overlay'],root)
+                if data.get('overlay'):
+                    common.overlay(data['overlay'],root)
+                    if (Path(data['overlay'])/'usr/share/icons/hicolor').is_dir():
+                        chroot(root,['gtk-update-icon-cache','-f','/usr/share/icons/hicolor'])
                 configure(root,data,output)
                 if fedora_ffmpeg.selected(data):fedora_ffmpeg.configure(root,args.ffmpeg_bundle,chroot)
                 if fedora_obs.selected(data):fedora_obs.check_image(root,chroot)

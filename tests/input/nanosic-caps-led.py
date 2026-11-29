@@ -33,7 +33,15 @@ def main():
     for name in ('nanosic_keyboard_rdesc', 'nanosic_packets'):
         pattern = r'static const [^;]+\b' + name + r'\[.*?\n};'
         assert re.search(pattern, code, re.S)[0] == re.search(pattern, old, re.S)[0]
-    assert function(code, 'nanosic_hid_raw_request') == function(old, 'nanosic_hid_raw_request')
+    # A removable HID may be probed before it is published in the transport's array.
+    feature = function(code, 'nanosic_hid_raw_request')
+    baseline_feature = function(old, 'nanosic_hid_raw_request')
+    if 'nanosic_hid_index(hid)' in feature:
+        baseline_feature = baseline_feature.replace(
+            '\tstruct nanosic *nano = dev_get_drvdata(hid->dev.parent);\n\n', '')
+        baseline_feature = baseline_feature.replace(
+            'hid == nano->hid[NANOSIC_HID_TOUCHPAD]', 'nanosic_hid_index(hid) == NANOSIC_HID_TOUCHPAD')
+    assert feature == baseline_feature
     assert '.request = nanosic_hid_request,' in code and '.request =' not in old
     assert 'hid_alloc_report_buf(report, GFP_KERNEL)' in function(code, 'nanosic_hid_request')
     probe = function(code, 'nanosic_probe')
@@ -89,7 +97,8 @@ enum nanosic_i2c_operation {NANOSIC_I2C_NONE,NANOSIC_I2C_DATA_READ,NANOSIC_I2C_V
 struct nanosic {
  struct i2c_client *client;void *vdd;int *wake_gpio,*reset_gpio;int lock;
  struct hid_device *hid[NANOSIC_HID_COUNT];struct delayed_work idle_work,status_work,led_work;
- struct delayed_work posture_work;struct work_struct lid_work;
+ struct delayed_work posture_work,folio_work;struct work_struct lid_work;
+ int keyboard_type;unsigned int type_attempts;
  unsigned long wake_deadline;bool awake,suspended,data_pending;
  int data_irq;bool data_irq_wake_enabled;
  u64 i2c_transfer_count,i2c_error_count,last_i2c_error_transfer,reset_recovery_count;
@@ -144,6 +153,9 @@ static void nanosic_refresh_posture(struct nanosic *n){nanosic_report_posture(n)
 static void nanosic_posture_stop(void *n){(void)n;}
 static void devm_release_action(struct device *d,void (*fn)(void *),void *p){(void)d;fn(p);}
 '''
+    if 'nanosic_queue_folio' in code:
+        program += '#define NANOSIC_TYPE_UNKNOWN (-1)\n'
+        program += 'static void nanosic_queue_folio(struct nanosic *n,unsigned int delay){(void)n;(void)delay;}\n'
     program += array + '\n'
     for name in ('nanosic_wake', 'nanosic_i2c_transfer', 'nanosic_queue_led', 'nanosic_mark_led_ready',
                  'nanosic_send_led_command', 'nanosic_led_work', 'nanosic_reset_bridge',
@@ -237,7 +249,7 @@ int main(void){
                         '-fno-sanitize-recover=all', str(c), '-o', str(root / 'led')], check=True)
         cases = int(subprocess.check_output([str(root / 'led')], text=True, timeout=15))
     result = {'all_passed': True, 'actual_driver_functions_executed': True, 'cases': cases,
-              'coalescing_cycles': 32, 'descriptor_and_raw_request_unchanged': True,
+              'coalescing_cycles': 32, 'descriptor_and_feature_response_preserved': True,
               'command_and_padding_verified': True, 'hardware_validated': False}
     if args.report:
         args.report.write_text(json.dumps(result, indent=2) + '\n')

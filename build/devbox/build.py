@@ -208,7 +208,7 @@ def test():
         'build/device-overlays.py', 'android/stock-rom.py', 'build/fedora-build.py',
         'video/fedora-ffmpeg.py', 'camera/fedora-libcamera.py', 'video/fedora-obs.py',
         'video/firefox-media.py', 'gpu/fedora-stats.py', 'gpu/mesa-libclc.py',
-        'desktop/fedora-startup.py', 'audio/speaker-tuning.py', 'input/nanosic-folio.py',
+        'desktop/fedora-startup.py', 'audio/speaker-tuning.py', 'input/nanosic-folio.py', 'input/folio-firmware.py',
         'build/selinux-packaging.py', 'display/backlight-default.py', 'power/charger-mode.py',
         'boot/boot-splash.py', 'boot/splash-handoff.py', 'boot/splash-logo.py',
         'boot/splash-orientation.py', 'boot/plymouth-guard.py', 'display/display-clock.py',

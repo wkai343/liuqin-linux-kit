@@ -143,6 +143,10 @@ PY
 
 修改源码后先提交，再更换 `kernel_localversion`。用 `--target kernel --configure-only` 检查自定义片段；zram 选项只提供内核能力，容量和算法由 rootfs 服务配置。Fedora 额外应用 `fedora.config` 启用 SELinux，并将 `ath11k` / `ath11k_pci` 编为模块；Rec 保留原有内置配置。
 
+Fedora 内核构建还会用同一套内核配置和符号表编译 [磁吸键盘维护模块](../device/folio-firmware/README.md)。`--target modules` 将 `extra/liuqin_folio_power.ko` 纳入模块归档、校验清单及 depmod 索引。`--target packages` 将它装入该内核版本的模块 RPM。
+
+Fedora 系统镜像还会安装 `liuqin-folio-fw` RPM，包含普通款 `0x02` 键盘的刷写命令、原厂固件和自定义固件。重装后可直接离线刷写或回刷。
+
 ### 启动与设备适配
 
 目标引导使用 [native-bootargs.txt](../device/native-bootargs.txt) 和 [native-display.config](../build/kernel/configs/native-display.config)，四档刷新率默认配置见[显示文档](DISPLAY.md#默认配置)。原生 Rec 同样使用 Linux 7.3.6 公共源码和补丁，配置、专用补丁与构建产物独立，见 [Rec 内核配方](../build/recovery/kernel/README.md)。

@@ -4,6 +4,9 @@
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
+import tarfile
 from pathlib import Path
 import sys
 import tempfile
@@ -18,7 +21,7 @@ spec.loader.exec_module(builder)
 
 class KernelTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
+        self.temporary = tempfile.TemporaryDirectory(dir='/tmp')
         self.root = Path(self.temporary.name)
         self.source = self.root / 'source'; self.source.mkdir()
         self.out = self.root / 'out'
@@ -67,6 +70,65 @@ class KernelTests(unittest.TestCase):
         self.assertEqual(info['config_sha256'], hashlib.sha256(self.config.read_bytes()).hexdigest())
         self.assertFalse(any('defconfig' in command for command in self.calls))
         self.assertTrue(any('Image' in command for command in self.calls))
+
+    def test_folio_power_is_built_for_the_image_and_installed_in_extra(self):
+        self.invoke('--custom')
+        module_arg = 'M=' + str(project / 'device/folio-firmware')
+        module_build, install = [cmd for cmd in self.calls if module_arg in cmd]
+        self.assertEqual(module_build[-1], 'modules')
+        self.assertEqual(install[-1], 'modules_install')
+        for command in (module_build, install):
+            self.assertIn('O=' + str(self.out), command)
+            self.assertIn('MO=' + str(self.out / 'folio-power'), command)
+        self.assertIn('INSTALL_MOD_DIR=extra', install)
+        self.assertIn('INSTALL_MOD_PATH=' + str(self.out / 'modules'), install)
+        inputs = json.loads((self.out / 'build-info.json').read_text())['folio_power']
+        for name in ('Makefile', 'liuqin_folio_power.c'):
+            content = (project / 'device/folio-firmware' / name).read_bytes()
+            self.assertEqual(inputs[name], hashlib.sha256(content).hexdigest())
+
+    def test_packager_preserves_legacy_inventory_and_requires_declared_folio(self):
+        subprocess.run(['git', 'init', '-q', self.source], check=True)
+        subprocess.run(['git', '-C', self.source, '-c', 'user.name=test', '-c',
+                        'user.email=test@example.org', '-c', 'commit.gpgsign=false', 'commit',
+                        '-qm', 'fixture', '--allow-empty'], check=True)
+        release = '7.3.6-liuqin-test'
+        tree = 'lib/modules/' + release
+        (self.source / 'Makefile').write_text('modules_install:\n\tinstall -Dm644 "$(O)/demo.ko" '
+            f'"$(INSTALL_MOD_PATH)/{tree}/kernel/demo.ko"\n')
+        for name, content in [('.config', 'CONFIG_MODULES=y'), ('arch/arm64/boot/Image', 'image'),
+                              ('modules.order', 'demo.o\n'), ('demo.ko', 'in-tree'),
+                              ('include/config/kernel.release', release)]:
+            path = self.out / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        # The fixture stores its vermagic as plain text. The full RPM build uses kmod.
+        modinfo = self.root / 'modinfo'
+        modinfo.write_text('#!/bin/sh\ncat "$3"\n')
+        modinfo.chmod(0o755)
+        dest = self.root / 'package'
+        env = dict(os.environ, KERNEL_DIR=str(self.source), KERNEL_OUT=str(self.out),
+                   OUT_DIR=str(dest), OBJCOPY='true', DEPMOD='true', REBUILD_MODULES='0', KERNEL_COMMIT='',
+                   PATH=str(self.root) + os.pathsep + os.environ['PATH'])
+        def package():
+            return subprocess.run(['sh', project / 'build/scripts/build-liuqin-kernel-modules.sh'],
+                                  env=env, capture_output=True, text=True)
+        item = tree + '/extra/liuqin_folio_power.ko'
+        self.assertEqual(package().returncode, 0)
+        self.assertNotIn(item, (dest / 'modules.manifest').read_text())
+        (self.out / 'build-info.json').write_text(json.dumps({'folio_power': {}}))
+        self.assertIn('missing compiled', package().stderr)
+        binary = self.out / 'modules' / item
+        binary.parent.mkdir(parents=True)
+        binary.write_text('another-release SMP\n')
+        self.assertIn('built for another kernel', package().stderr)
+        binary.write_text(release + ' SMP\n')
+        result = package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(dest / 'modules.tar') as archive:
+            self.assertEqual(archive.extractfile('usr/' + item).read(), binary.read_bytes())
+        self.assertIn(hashlib.sha256(binary.read_bytes()).hexdigest() + '  usr/' + item,
+                      (dest / 'modules.manifest').read_text().splitlines())
 
     def test_explicit_source_record_supplies_its_own_fragments_and_identity(self):
         record=json.loads((project/'build/kernel/source.json').read_text())

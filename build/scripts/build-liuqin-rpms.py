@@ -23,6 +23,31 @@ def docs(root, name):
     for document in ('LICENSE','NOTICE','CREDITS.md'):shutil.copyfile(PROJECT/document,target/document)
 
 
+def folio_rpm(root, version, packages):
+    name = 'liuqin-folio-fw'
+    source = PROJECT / 'device/folio-firmware'
+    command = root / 'usr/local/bin' / name
+    command.parent.mkdir(parents=True)
+    shutil.copyfile(source / name, command)
+    command.chmod(0o755)
+    data = root / 'usr/local/share' / name
+    data.mkdir(parents=True)
+    for filename, digest in (
+        ('stock.bin', 'cf3d55420c7825c4aca79280e2221e8da433415d88f7297787e7a5ad459986b5'),
+        ('custom.bin', 'a0859b976c6ecad71fd008f810cd6f5159f72a6312cf3a3592a76ec8a33b4158'),
+    ):
+        target = data / filename
+        shutil.copyfile(source / 'images' / filename, target)
+        target.chmod(0o644)
+        if sha(target) != digest:
+            raise ValueError('普通款键盘固件 SHA-256 不匹配：' + filename)
+    docs(root, name)
+    return rpm(root, name, version, packages, architecture='noarch',
+               license='MIT AND LicenseRef-Proprietary', requires=['python3', 'systemd', 'kmod'],
+               owned_directories=['usr/local/share/' + name],
+               summary='Offline firmware updater and images for the Liuqin type 0x02 folio')
+
+
 def board_overlay(root, busybox, storage_helper):
     stage_overlay(root, board_overlay=PROJECT/'device/board-overlay')
     guard=root/'usr/local/sbin/liuqin-storage-guard';text=guard.read_text()
@@ -115,6 +140,7 @@ def build(firmware, speakers, sensors, busybox, output, version):
         docs(root,'liuqin-firmware')
         rpm(root,'liuqin-firmware',version,packages,architecture='noarch',license='LicenseRef-Proprietary',
             requires=['wireless-regdb'],summary='Liuqin stock firmware and protected speaker tuning')
+        folio_rpm(work/'folio', version, packages)
         helper=build_storage_helper(work/'liuqin-storage-seal')
         root=work/'board';board_overlay(root,busybox,helper);docs(root,'liuqin-device-support')
         rpm(root,'liuqin-device-support',version,packages,requires=['systemd','systemd-udev','python3',

@@ -32,7 +32,7 @@ class IdentityTests(unittest.TestCase):
     def test_license_and_current_component_notices_are_preserved(self):
         expected = {
             'LICENSE': 'b9d8b4bd86feb7e54d8c272e786f859209bd6053e880d1fbd6733e16418db881',
-            'NOTICE': '53ce25bd2d56695aa689c66282381ecfdbf74eb66e9f3fdc5bd414a443630ce4',
+            'NOTICE': '850fe13e4d007193be1b63d37e86729c48145a68be61bb4ee1092b7da22de0e7',
         }
         for name, digest in expected.items():
             with self.subTest(document=name):

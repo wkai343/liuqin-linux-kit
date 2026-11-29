@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Magnetic Keyboard
+Name[zh_CN]=磁吸键盘
+Exec=/usr/libexec/liuqin-folio-tray
+Icon=liuqin-folio-fn-symbolic
+OnlyShowIn=KDE;
+Terminal=false

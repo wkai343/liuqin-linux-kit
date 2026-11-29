@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 
+import folio_power
 import rootfs_common
 from source_build import PROJECT, Cache, key, sha, tree_identity
 from usb_identity import settings as usb_settings, environment as usb_environment
@@ -107,7 +108,7 @@ class Flow:
     def kernel(self):
         source,commit=self.kernel_source()
         fragments=kernel_fragments(self.data)
-        inputs=dict(commit=commit,config=self.data.get('kernel_config'),
+        inputs=dict(commit=commit,config=self.data.get('kernel_config'),folio_power=folio_power.inputs(),
                     fragments={str(p):sha(p) for p in [self.resolve(v) for v in fragments]},
                     localversion=self.data.get('kernel_localversion','-liuqin1'),
                     builder=sha(PROJECT/'build/scripts/build-liuqin-kernel.py'))

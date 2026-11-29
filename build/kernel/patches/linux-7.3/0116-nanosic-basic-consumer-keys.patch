@@ -1,0 +1,248 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Liuqin Linux Kit <kernel@localhost>
+Date: Sun, 29 Nov 2026 11:43:25 +0800
+Subject: [PATCH] HID: nanosic: omit AC Pan from the basic folio Consumer
+ device
+
+Use a keys-only Consumer descriptor until a touchpad folio is identified.
+Keep array selectors aligned around AC Pan and preserve the original
+descriptor on touchpad models. Replace the device outside the transport
+lock and only between key presses.
+---
+ drivers/hid/hid-nanosic.c | 129 +++++++++++++++++++++++++++++---------
+ 1 file changed, 100 insertions(+), 29 deletions(-)
+
+diff --git a/drivers/hid/hid-nanosic.c b/drivers/hid/hid-nanosic.c
+index 2b5393776..f0a535f59 100644
+--- a/drivers/hid/hid-nanosic.c
++++ b/drivers/hid/hid-nanosic.c
+@@ -187,6 +187,20 @@ static const u8 nanosic_consumer_rdesc[] = {
+ 	0xc0,			/* End Collection			*/
+ };
+ 
++/* The array selector is the on-wire Consumer usage ID. Keep an Undefined
++ * entry in AC Pan's slot so all higher key codes retain their meaning.
++ */
++static const u8 nanosic_consumer_keys_rdesc[] = {
++	0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01,	/* Consumer Control */
++	0x85, NANOSIC_ID_CONSUMER,
++	0x15, 0x00, 0x26, 0x80, 0x03,		/* Logical range 0..0x380 */
++	0x19, 0x00, 0x2a, 0x37, 0x02,		/* Usages 0..0x237 */
++	0x09, 0x00,				/* 0x238: Undefined */
++	0x1a, 0x39, 0x02, 0x2a, 0x80, 0x03,	/* Usages 0x239..0x380 */
++	0x75, 0x10, 0x95, 0x01, 0x81, 0x00,	/* One 16-bit array selector */
++	0xc0,
++};
++
+ static const u8 nanosic_mouse_rdesc[] = {
+ 	0x05, 0x01,		/* Usage Page (Generic Desktop)		*/
+ 	0x09, 0x02,		/* Usage (Mouse)			*/
+@@ -447,6 +461,13 @@ static const struct nanosic_hid_info nanosic_hid_info[NANOSIC_HID_COUNT] = {
+ 	},
+ };
+ 
++static const struct nanosic_hid_info nanosic_consumer_keys = {
++	.name = "Xiaomi Consumer",
++	.rdesc = nanosic_consumer_keys_rdesc,
++	.rdesc_size = sizeof(nanosic_consumer_keys_rdesc),
++	.product = 0x00a4,
++};
++
+ /*
+  * Subpacket table. wire_len is what the report occupies inside the frame and
+  * is fixed per report ID; report_len is what gets injected. The two differ for
+@@ -536,6 +557,7 @@ struct nanosic {
+ 	bool tablet_mode;
+ 	bool posture_stopping;
+ 	u8 last_touchpad[21];
++	bool consumer_down;
+ 
+ 	/* Desired LED state survives detach, bridge reset and system sleep. */
+ 	struct delayed_work led_work;
+@@ -562,6 +584,41 @@ static const struct nanosic_packet *nanosic_packet_by_id(u8 id)
+ 	return NULL;
+ }
+ 
++/* Xiaomi's liuqin IIC keyboard service tests these three type codes. */
++static bool nanosic_has_touchpad(int type)
++{
++	return type == 0x10 || type == 0x20 || type == 0x21;
++}
++
++static bool nanosic_is_folio_pointer(enum nanosic_hid_index index)
++{
++	return index == NANOSIC_HID_MOUSE || index == NANOSIC_HID_TOUCHPAD;
++}
++
++static void nanosic_queue_folio(struct nanosic *nano, unsigned int delay_ms)
++{
++	lockdep_assert_held(&nano->lock);
++	if (!nano->suspended && !nano->posture_stopping)
++		mod_delayed_work(system_dfl_wq, &nano->folio_work,
++				 msecs_to_jiffies(delay_ms));
++}
++
++static const struct nanosic_hid_info *nanosic_consumer_info(struct nanosic *nano)
++{
++	return nanosic_has_touchpad(nano->keyboard_type) ?
++		&nanosic_hid_info[NANOSIC_HID_CONSUMER] : &nanosic_consumer_keys;
++}
++
++static void nanosic_consumer_state(struct nanosic *nano, bool down)
++{
++	struct hid_device *hid = nano->hid[NANOSIC_HID_CONSUMER];
++
++	lockdep_assert_held(&nano->lock);
++	if (nano->consumer_down && !down && hid->driver_data != nanosic_consumer_info(nano))
++		nanosic_queue_folio(nano, 0);
++	nano->consumer_down = down;
++}
++
+ /* Reset HID's report state as well as evdev, so an identical key after
+  * unfolding is a fresh press. Keep touch IDs to release the actual slots.
+  */
+@@ -588,6 +645,7 @@ static void nanosic_release_inputs(struct nanosic *nano)
+ 		hid_input_report(nano->hid[pkt->dest], HID_INPUT_REPORT,
+ 				 report, pkt->report_len, 1);
+ 	}
++	nanosic_consumer_state(nano, false);
+ }
+ 
+ static void nanosic_report_posture(struct nanosic *nano)
+@@ -1040,25 +1098,6 @@ static int nanosic_extract_firmware_version(const u8 *frame, size_t len,
+ 	return -ENOMSG;
+ }
+ 
+-/* Xiaomi's liuqin IIC keyboard service tests these three type codes. */
+-static bool nanosic_has_touchpad(int type)
+-{
+-	return type == 0x10 || type == 0x20 || type == 0x21;
+-}
+-
+-static bool nanosic_is_folio_pointer(enum nanosic_hid_index index)
+-{
+-	return index == NANOSIC_HID_MOUSE || index == NANOSIC_HID_TOUCHPAD;
+-}
+-
+-static void nanosic_queue_folio(struct nanosic *nano, unsigned int delay_ms)
+-{
+-	lockdep_assert_held(&nano->lock);
+-	if (!nano->suspended && !nano->posture_stopping)
+-		mod_delayed_work(system_dfl_wq, &nano->folio_work,
+-				 msecs_to_jiffies(delay_ms));
+-}
+-
+ static void nanosic_parse_keyboard_type(struct nanosic *nano, const u8 *p, size_t len)
+ {
+ 	unsigned int i, payload;
+@@ -1194,6 +1233,13 @@ static void nanosic_parse_frame(struct nanosic *nano, u8 *frame, size_t len)
+ 				goto next_packet;
+ 			if (pkt->dest == NANOSIC_HID_TOUCHPAD)
+ 				memcpy(nano->last_touchpad, p, pkt->report_len);
++			if (pkt->dest == NANOSIC_HID_CONSUMER) {
++				/* A previous full descriptor may still be retiring. */
++				if (p[1] == 0x38 && p[2] == 0x02 &&
++				    !nanosic_has_touchpad(nano->keyboard_type))
++					p[1] = p[2] = 0;
++				nanosic_consumer_state(nano, p[1] || p[2]);
++			}
+ 			ret = hid_input_report(nano->hid[pkt->dest],
+ 					       HID_INPUT_REPORT, p,
+ 					       pkt->report_len, 1);
+@@ -1509,13 +1555,9 @@ static int nanosic_hid_index(struct hid_device *hid)
+ 
+ static int nanosic_hid_parse(struct hid_device *hid)
+ {
+-	int index = nanosic_hid_index(hid);
+-
+-	if (index < 0)
+-		return index;
++	const struct nanosic_hid_info *info = hid->driver_data;
+ 
+-	return hid_parse_report(hid, nanosic_hid_info[index].rdesc,
+-				nanosic_hid_info[index].rdesc_size);
++	return hid_parse_report(hid, info->rdesc, info->rdesc_size);
+ }
+ 
+ static int nanosic_hid_raw_request(struct hid_device *hid,
+@@ -1593,10 +1635,10 @@ static void nanosic_destroy_hid(void *data)
+ 			hid_destroy_device(nano->hid[i]);
+ }
+ 
+-static struct hid_device *nanosic_add_hid(struct nanosic *nano, unsigned int index)
++static struct hid_device *nanosic_add_hid(struct nanosic *nano, unsigned int index,
++					 const struct nanosic_hid_info *info)
+ {
+ 	struct device *dev = &nano->client->dev;
+-	const struct nanosic_hid_info *info = &nanosic_hid_info[index];
+ 	struct hid_device *hid;
+ 	int ret;
+ 
+@@ -1605,6 +1647,7 @@ static struct hid_device *nanosic_add_hid(struct nanosic *nano, unsigned int ind
+ 		return hid;
+ 
+ 	hid->ll_driver = &nanosic_hid_ll_driver;
++	hid->driver_data = (void *)info;
+ 	hid->dev.parent = dev;
+ 	hid->bus = BUS_I2C;
+ 	hid->vendor = NANOSIC_VENDOR_ID;
+@@ -1634,7 +1677,8 @@ static int nanosic_register_hid(struct nanosic *nano)
+ 
+ 		if (nanosic_is_folio_pointer(i))
+ 			continue;
+-		hid = nanosic_add_hid(nano, i);
++		hid = nanosic_add_hid(nano, i, i == NANOSIC_HID_CONSUMER ?
++				      &nanosic_consumer_keys : &nanosic_hid_info[i]);
+ 		if (IS_ERR(hid))
+ 			return PTR_ERR(hid);
+ 		nano->hid[i] = hid;
+@@ -1691,7 +1735,7 @@ static void nanosic_sync_folio_pointer(struct nanosic *nano, enum nanosic_hid_in
+ 		hid_destroy_device(hid);
+ 		return;
+ 	}
+-	hid = nanosic_add_hid(nano, index);
++	hid = nanosic_add_hid(nano, index, &nanosic_hid_info[index]);
+ 	if (IS_ERR(hid))
+ 		return;
+ 	scoped_guard(mutex, &nano->lock) {
+@@ -1704,6 +1748,32 @@ static void nanosic_sync_folio_pointer(struct nanosic *nano, enum nanosic_hid_in
+ 	hid_destroy_device(hid);
+ }
+ 
++static void nanosic_sync_consumer(struct nanosic *nano)
++{
++	const struct nanosic_hid_info *info;
++	struct hid_device *hid;
++
++	scoped_guard(mutex, &nano->lock) {
++		info = nanosic_consumer_info(nano);
++		if (nano->suspended || nano->posture_stopping || nano->consumer_down ||
++		    nano->hid[NANOSIC_HID_CONSUMER]->driver_data == info)
++			return;
++	}
++
++	/* Keep forwarding keys while the HID core probes the replacement.
++	 * A release schedules another attempt if a key is held across probe.
++	 */
++	hid = nanosic_add_hid(nano, NANOSIC_HID_CONSUMER, info);
++	if (IS_ERR(hid))
++		return;
++	scoped_guard(mutex, &nano->lock) {
++		if (!nano->suspended && !nano->posture_stopping && !nano->consumer_down &&
++		    nanosic_consumer_info(nano) == info)
++			swap(hid, nano->hid[NANOSIC_HID_CONSUMER]);
++	}
++	hid_destroy_device(hid);
++}
++
+ static void nanosic_folio_work(struct work_struct *work)
+ {
+ 	struct nanosic *nano = container_of(to_delayed_work(work), struct nanosic, folio_work);
+@@ -1715,6 +1785,7 @@ static void nanosic_folio_work(struct work_struct *work)
+ 			nanosic_query_keyboard_type(nano);
+ 	}
+ 
++	nanosic_sync_consumer(nano);
+ 	nanosic_sync_folio_pointer(nano, NANOSIC_HID_TOUCHPAD);
+ 	nanosic_sync_folio_pointer(nano, NANOSIC_HID_MOUSE);
+ }

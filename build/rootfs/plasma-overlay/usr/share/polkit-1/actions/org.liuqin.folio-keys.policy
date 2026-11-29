@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<policyconfig>
+  <action id="org.liuqin.folio-keys.set-mode">
+    <description>Set the Xiaomi folio keyboard mode</description>
+    <description xml:lang="zh_CN">切换小米磁吸键盘模式</description>
+    <message>Change the shortcuts on the Xiaomi folio keyboard</message>
+    <message xml:lang="zh_CN">更改磁吸键盘的快捷键</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/liuqin-folio-keys</annotate>
+  </action>
+</policyconfig>

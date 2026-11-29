@@ -69,6 +69,34 @@ make -C "$kernel" O="$out" ARCH=arm64 CROSS_COMPILE="$cross" \
 	INSTALL_MOD_PATH="$stage/usr" INSTALL_MOD_STRIP=1 modules_install
 tree=$stage/usr/lib/modules/$release
 [ -d "$tree" ] || die 'modules_install produced no release tree'
+# A pre-integration kernel must retain its original module set and boot
+# contract. For new builds, the companion is part of the required inventory.
+folio_count=$(python3 - "$out/build-info.json" "$rebuild_modules" "$project/build/lib" <<'PYINFO'
+import json, sys
+from pathlib import Path
+record = Path(sys.argv[1])
+inputs = json.loads(record.read_bytes()).get('folio_power') if record.is_file() else None
+if inputs is not None and sys.argv[2] == '1':
+    sys.path.insert(0, sys.argv[3])
+    import folio_power
+    if inputs != folio_power.inputs():
+        sys.exit('folio maintenance module inputs differ from this kernel build')
+print(int(inputs is not None))
+PYINFO
+)
+if [ "$folio_count" = 1 ]; then
+	folio=extra/liuqin_folio_power.ko
+	if [ "$rebuild_modules" = 1 ]; then
+		ARCH=arm64 CROSS_COMPILE="$cross" python3 "$project/build/lib/folio_power.py" \
+			"$kernel" "$out" "$stage/folio-power" "$stage/usr"
+	else
+		built=$out/modules/lib/modules/$release/$folio
+		[ -f "$built" ] && [ ! -L "$built" ] || die "missing compiled $folio for $release"
+		install -Dm0644 "$built" "$tree/$folio"
+	fi
+	vermagic=$(modinfo -F vermagic "$tree/$folio") || die "cannot read $folio vermagic"
+	[ "${vermagic%% *}" = "$release" ] || die "$folio was built for another kernel"
+fi
 rm -f "$tree/build" "$tree/source"
 "${DEPMOD:-depmod}" -b "$stage/usr" "$release"
 # The pre-strip objects contain their OUT_DIR in debug metadata. GNU ld hashes
@@ -83,8 +111,9 @@ find "$tree" -type f -name '*.ko' -exec \
 find "$stage/usr/lib/modules" -type d -exec chmod 0755 {} +
 find "$stage/usr/lib/modules" -type f -exec chmod 0644 {} +
 count=$(find "$tree" -type f -name '*.ko' | wc -l | tr -d ' ')
-[ "$count" = "$source_count" ] ||
-	die "installed module count differs from source order: $count != $source_count"
+expected_count=$((source_count + folio_count))
+[ "$count" = "$expected_count" ] ||
+	die "installed module count differs from in-tree and external modules: $count != $expected_count"
 
 rm -rf "$dest"
 mkdir -p "$dest"

@@ -95,6 +95,12 @@ def build(kernel, modules, boot_image, output, version, kernel_source=None, pack
         manifest = extract_modules(modules, module, content)
         put(module, 'usr/share/liuqin/kernels/' + release + '/modules.manifest', manifest)
         put(module, 'usr/share/liuqin/kernels/' + release + '/modules.contract', content)
+        if 'folio_power' in recorded:
+            for filename in ('Makefile', 'liuqin_folio_power.c'):
+                source_file = PROJECT / 'device/folio-firmware' / filename
+                if digest(source_file) != recorded['folio_power'][filename]:
+                    raise ValueError('磁吸键盘维护模块源码与内核构建记录不同。')
+                put(module, f'usr/share/doc/{module_name}/folio-power/{filename}', source_file.read_bytes())
         storage_dep = ', liuqin-storage-policy-ufs (>= 2)' if boot.get('storage_policy_version') else ''
         control(image, image_name, version, f'{module_name} (= {version})'+storage_dep, 'Liuqin boot image for ' + release,
                 f'liuqin-boot-tools (>= {TOOLS_VERSION})')

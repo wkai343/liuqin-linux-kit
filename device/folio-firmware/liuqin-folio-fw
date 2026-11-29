@@ -1,0 +1,323 @@
+#!/usr/bin/python3
+"""Xiaomi Pad 6 Pro type 0x02 keyboard updater, for Fedora."""
+import argparse
+import ctypes
+import errno
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+
+STOCK_SHA = 'cf3d55420c7825c4aca79280e2221e8da433415d88f7297787e7a5ad459986b5'
+DATA = Path('/usr/local/share/liuqin-folio-fw')
+STOCK = DATA / 'stock.bin'
+CUSTOM = DATA / 'custom.bin'
+START = 0x21000
+MIRROR = 0x6000
+LENGTH = 0xc08c
+CHUNK = 52
+DEST = 0x58000
+BRIDGE = 0x4c
+DEVICE = '4-004c'
+NODE = Path('/sys/bus/i2c/devices') / DEVICE
+DRIVERS = Path('/sys/bus/i2c/drivers')
+STOCK_DRIVER = 'hid-nanosic'
+MAINT = 'liuqin-folio-power'
+STATE = Path('/run/liuqin-folio-fw.owner')
+SELF = Path(__file__).resolve()
+UNIT = 'liuqin-folio-fw.service'
+
+
+class Failure(Exception):
+    pass
+
+
+def checked_image(path, stock):
+    with path.open('rb') as stream:
+        image = stream.read(START + LENGTH + 1)
+    if hashlib.sha256(stock).hexdigest() != STOCK_SHA:
+        raise Failure('原厂参考文件的 SHA-256 不匹配')
+    if len(image) != START + LENGTH:
+        raise Failure('固件容器长度不正确')
+    header = image[START-64:START]
+    app = image[START:]
+    # Only the application and its two checksum fields may change. Compare
+    # model, vector/entry points and device configuration against the OEM image.
+    if (image[:MIRROR-64] != stock[:MIRROR-64] or
+            image[MIRROR+LENGTH:START-64] != stock[MIRROR+LENGTH:START-64] or
+            image[MIRROR-64:MIRROR+LENGTH] != header + app or
+            header[:12] != stock[START-64:START-52] or
+            header[16:63] != stock[START-48:START-1] or
+            app[:0xcb] != stock[START:START+0xcb] or app[0xc8] != 2):
+        raise Failure('仅接受原厂 0307 的 0x02 应用及其匹配的双副本和设备头')
+    if sum(header[:63]) & 255 != header[63] or sum(app) != int.from_bytes(header[12:16], 'little'):
+        raise Failure('固件头或应用校验和不匹配')
+    return app, hashlib.sha256(image).hexdigest()
+
+
+def command(op, body):
+    report = 0x4e if op in (1, 2) else 0x4f
+    pkt = bytes([report, 0x30, 0x80, 0x38, op, len(body)]) + body
+    return (b'\x4c\x32\x00' + pkt + bytes([sum(pkt) & 255])).ljust(67, b'\0')
+
+
+def packets(frame):
+    if len(frame) != 68 or frame[0] != 0x57 or frame[2] not in (0x39, 0x4a, 0x5b, 0x6c):
+        return
+    pos = 3
+    lengths = {2: 8, 5: 9, 6: 5, 0x19: 21, 0x22: 16, 0x23: 32}
+    while pos < len(frame):
+        report = frame[pos]
+        size = len(frame) - pos if report in (0x24, 0x26) else lengths.get(report, 0)
+        if not size or pos + size > len(frame):
+            return
+        if report in (0x22, 0x23, 0x24, 0x26) and size >= 7:
+            p = frame[pos:pos+size]
+            end = 6 + p[5]
+            if end < size and p[2:4] == b'\x38\x80' and sum(p[:end]) & 255 == p[end]:
+                yield p[:end]
+        pos += size
+
+
+class Msg(ctypes.Structure):
+    _fields_ = [('addr', ctypes.c_uint16), ('flags', ctypes.c_uint16),
+                ('length', ctypes.c_uint16), ('buf', ctypes.c_void_p)]
+
+
+class Rdwr(ctypes.Structure):
+    _fields_ = [('msgs', ctypes.POINTER(Msg)), ('count', ctypes.c_uint32)]
+
+
+class Bus:
+    def __init__(self, fd):
+        self.fd = fd
+
+    def transfer(self, messages):
+        buffers = [ctypes.create_string_buffer(data, len(data)) for _, data in messages]
+        msgs = (Msg * len(messages))(*(Msg(BRIDGE, flag, len(buf), ctypes.addressof(buf))
+                                      for (flag, _), buf in zip(messages, buffers)))
+        if fcntl.ioctl(self.fd, 0x0707, Rdwr(msgs, len(msgs))) != len(msgs):
+            raise OSError(errno.EIO, 'incomplete I2C transaction')
+        return buffers[-1].raw
+
+    def send(self, data):
+        self.transfer([(0, data)])
+
+    def read(self):
+        return self.transfer([(0, bytes([BRIDGE])), (1, bytes(68))])
+
+
+def exchange(bus, op, body, *, offset=None, timeout=1.5):
+    bus.send(command(op, body))
+    expected = 0x91 if op == 0x11 else op
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        time.sleep(0.005)
+        replies = list(packets(bus.read()))
+        if any(p[4] == 0xa2 and len(p) >= 10 and not p[9] & 1 for p in replies):
+            raise Failure('键盘已断开')
+        for p in replies:
+            if p[1] != 0x30 or p[4] != expected:
+                continue
+            data = p[6:]
+            if op == 1:
+                if len(data) < 8 or data[7] != 2:
+                    raise Failure('实物不是 0x02 普通款键盘')
+                return int.from_bytes(data[:2], 'little')
+            if not data:
+                raise Failure(f'命令 0x{op:02x} 的应答缺少状态码')
+            if data[0]:
+                raise Failure(f'键盘拒绝命令 0x{op:02x}，状态码 0x{data[0]:02x}')
+            if offset is not None:
+                if len(data) < 5:
+                    raise Failure('数据包应答缺少偏移')
+                got = int.from_bytes(data[2:5], 'little')
+                if got < offset and got % CHUNK == 0:
+                    continue  # A delayed duplicate from an already accepted block.
+                if got != offset:
+                    raise Failure(f'数据包偏移不符，期望 {offset}，收到 {got}')
+            return
+    raise TimeoutError(f'等待命令 0x{op:02x} 的应答超时')
+
+
+def identify(bus, seconds=8):
+    until = time.monotonic() + seconds
+    error = None
+    while time.monotonic() < until:
+        try:
+            return exchange(bus, 1, b'\0', timeout=0.4)
+        except OSError as exc:
+            error = exc
+            time.sleep(0.1)
+    raise Failure(f'无法取得键盘版本：{error}')
+
+
+def upload(bus, app, progress=print, commit_started=lambda: None):
+    if identify(bus) != 0x0307:
+        raise Failure('实物版本不匹配，仅支持 0x02 / 0307')
+    meta = struct.pack('<IIIH', len(app), DEST, sum(app), 0x0307)
+    # Android KeyboardUpgradeUtil.parseOtaFileFor176 / getUpgradeInfo.
+    exchange(bus, 2, meta + bytes([0x2b, 0x12, app[200], app[202] & 15, app[201] >> 6]))
+    for offset in range(0, len(app), CHUNK):
+        data = app[offset:offset+CHUNK].ljust(CHUNK, b'\0')
+        body = offset.to_bytes(3, 'little') + bytes([CHUNK]) + data
+        # Offset-indexed writes are repeatable. Never retry an ambiguous commit.
+        for attempt in range(4):
+            try:
+                exchange(bus, 0x11, body, offset=offset)
+                break
+            except TimeoutError:
+                if attempt == 3:
+                    raise
+        if offset % (128 * CHUNK) == 0:
+            progress(f'已确认 {min(offset+CHUNK, len(app))}/{len(app)} 字节')
+    exchange(bus, 4, meta, timeout=5)
+    progress(f'键盘已确认全部 {len(app)} 字节及结束命令，提交应用')
+    commit_started()
+    exchange(bus, 6, struct.pack('<I', DEST), timeout=10)
+    progress('键盘已确认提交')
+
+
+def owner():
+    link = NODE / 'driver'
+    return link.resolve().name if link.is_symlink() else None
+
+
+def bind(driver, operation):
+    (DRIVERS / driver / operation).write_text(DEVICE)
+
+
+def restore_driver():
+    if not STATE.exists():
+        return
+    # Keep power stable after a possible commit even if the worker died.
+    deadline = float(STATE.read_text().strip() or '0')
+    time.sleep(max(0, min(12, deadline - time.monotonic())))
+    if owner() == MAINT:
+        bind(MAINT, 'unbind')
+    if owner() is None:
+        bind(STOCK_DRIVER, 'bind')
+    if owner() != STOCK_DRIVER:
+        raise Failure(f'无法恢复输入驱动，当前为 {owner()}')
+    if Path('/sys/module/liuqin_folio_power').exists():
+        subprocess.run(['/usr/sbin/rmmod', 'liuqin_folio_power'], check=True)
+    STATE.unlink()
+
+
+def wait_basic():
+    # Immediately after a bind, type discovery is asynchronous.
+    until = time.monotonic() + 8
+    while True:
+        info = dict(item.split('=') for item in (NODE / 'keyboard_status').read_text().split())
+        if info.get('known') == '1' and info.get('connected') == '1':
+            if info.get('type') == '2':
+                return
+            if info.get('type') not in (None, '-1'):
+                raise Failure(f"接入的键盘型号是 {info['type']}，需要 0x02")
+        if time.monotonic() >= until:
+            raise Failure('请接上可识别的普通款 0x02 键盘')
+        time.sleep(0.15)
+
+
+def take_device():
+    if STATE.exists():
+        restore_driver()
+    if owner() != STOCK_DRIVER or b'xiaomi,liuqin-keyboard' not in (NODE / 'of_node/compatible').read_bytes().split(b'\0'):
+        raise Failure('未找到由 hid-nanosic 管理的 Liuqin 磁吸键盘桥')
+    wait_basic()
+    ko = Path('/usr/lib/modules') / os.uname().release / 'extra/liuqin_folio_power.ko'
+    if not ko.is_file():
+        raise Failure(f'当前内核缺少配套模块 {ko}')
+    if (DRIVERS / MAINT).exists():
+        raise Failure('维护驱动已被占用')
+    STATE.write_text('0')
+    subprocess.run(['/usr/sbin/insmod', ko], check=True)
+    bind(STOCK_DRIVER, 'unbind')
+    if owner() is None:
+        bind(MAINT, 'bind')
+    if owner() != MAINT:
+        raise Failure('键盘桥未进入维护状态')
+    time.sleep(0.5)
+
+
+def worker(action, path):
+    app = None
+    if action != 'status':
+        with STOCK.open('rb') as f:
+            factory = f.read(START + LENGTH + 1)
+        app, sha = checked_image(path, factory)
+        if action == 'restore' and sha != STOCK_SHA:
+            raise Failure('回刷只接受已核验的原厂固件')
+        print(f'文件 SHA-256 {sha}，应用校验和 0x{sum(app):08x}', flush=True)
+    try:
+        take_device()
+        with open('/dev/i2c-4', 'rb+', buffering=0) as dev:
+            bus = Bus(dev.fileno())
+            version = identify(bus)
+            print(f'实物型号 0x02，键盘固件 0x{version:04x}', flush=True)
+            if action == 'status':
+                return
+            if version != 0x0307:
+                raise Failure('实物版本不匹配，仅支持 0x02 / 0307')
+            if action == 'check':
+                return
+            def committing():
+                STATE.write_text(str(time.monotonic() + 12))
+            upload(bus, app, lambda msg: print(msg, flush=True), committing)
+    finally:
+        restore_driver()
+    # The folio can stay in its update protocol until the bridge power-cycles.
+    # Do not resend the commit. Let the input driver rediscover it and open a
+    # fresh, read-only maintenance session for the post-update identity.
+    try:
+        take_device()
+        with open('/dev/i2c-4', 'rb+', buffering=0) as dev:
+            if identify(Bus(dev.fileno())) != 0x0307:
+                raise Failure('提交后键盘版本不匹配')
+    finally:
+        restore_driver()
+    print('提交后重新识别到键盘型号 0x02、版本 0307，已恢复输入驱动', flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    subs = parser.add_subparsers(dest='action', required=True)
+    subs.add_parser('status', help='读取实物型号和版本')
+    subs.add_parser('restore', help='写回已核验的原厂 0307 固件')
+    for name, desc in [('check', '核对固件和实物，只读'), ('flash', '写入同版本自定义固件')]:
+        subs.add_parser(name, help=desc).add_argument('image', type=Path, nargs='?', default=CUSTOM)
+    if sys.argv[1:] == ['_release']:
+        restore_driver()
+        return
+    internal = sys.argv[1:2] == ['_worker']
+    args = parser.parse_args(sys.argv[2:] if internal else None)
+    if os.geteuid() != 0:
+        raise Failure('请用 sudo 运行')
+    path = getattr(args, 'image', STOCK).resolve()
+    if internal:
+        worker(args.action, path)
+        return
+    # systemd owns the write and its cleanup independently of the launching SSH
+    # session. A single named unit serializes all access to this one keyboard.
+    argv = [str(SELF), '_worker', args.action]
+    if args.action in ('flash', 'check'):
+        argv.append(str(path))
+    since = f'@{time.time():.6f}'
+    result = subprocess.run(['systemd-run', '--quiet', '--wait', '--collect',
+        '--unit=' + UNIT, '--property=Type=exec',
+        '--property=ExecStopPost=' + str(SELF) + ' _release',
+        'systemd-inhibit', '--what=sleep:shutdown', '--mode=block',
+        '--why=磁吸键盘固件维护', '--', *argv])
+    subprocess.run(['journalctl', '--no-pager', '-o', 'cat', '-u', UNIT, '--since', since])
+    sys.exit(result.returncode)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, Failure, subprocess.CalledProcessError) as exc:
+        sys.exit(f'liuqin-folio-fw: {exc}')

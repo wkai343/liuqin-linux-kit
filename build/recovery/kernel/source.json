@@ -5,7 +5,7 @@
   "repo": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "tag": "v7.3.6",
   "commit": "1a0388846138eda9f6eb4258ff227a223afc2f52",
-  "expected_source_tree": "41454c242eb0e026b5e425298fd96e6d4234b444",
+  "expected_source_tree": "a1173204d1ff684f0e96717b8e17698bdd956fe6",
   "config": {
     "path": "build/recovery/kernel/7.3.6.config",
     "sha256": "bd15037058e40891139f0f2c429213084e64b967238be3d5cb28684ab76d408a"
@@ -400,6 +400,18 @@
       "sha256": "3546907b0f1ae45c3c3b297fdd855a4985ead370fbe150ee7d13c629c6477fc5"
     },
     {
+      "path": "build/kernel/patches/linux-7.3/0114-nanosic-identify-folio-touchpad.patch",
+      "sha256": "944bc4f41e98eadca19984b26c7cd0959858d652dec41c581724698d9868568b"
+    },
+    {
+      "path": "build/kernel/patches/linux-7.3/0115-nanosic-gate-folio-mouse.patch",
+      "sha256": "1f7a7458f206bcb2451ee8474692e0a4f0b728cff1e4b4f3c52e5fc778478489"
+    },
+    {
+      "path": "build/kernel/patches/linux-7.3/0116-nanosic-basic-consumer-keys.patch",
+      "sha256": "959e87c46c4b56cd9864959bc25a929caf7dc729a9e3a4bc55b3d16ad2c25d2e"
+    },
+    {
       "path": "build/recovery/kernel/patches/linux-7.3/0001-recovery-peripheral-handoff.patch",
       "sha256": "ccb0f030fb1bed451301961d3d9c67d1b45060f67beb936a9aaf32a9db998f62"
     },
@@ -439,7 +451,7 @@
   "build_timestamp": "2026-11-23T08:44:24+01:00",
   "shared_kernel": {
     "path": "build/kernel/source.json",
-    "sha256": "ec4d908c4ccfc1ea23209ef3b0fb3428e60db02ac8b2cffbab85f0c15748a11e"
+    "sha256": "a720c4721048d95ee1f46ddc3a3ed9349a88e51991402b58b02a0e28e9e92f77"
   },
   "touch_patches": [
     {

@@ -3,6 +3,7 @@
   "desktop": "plasma",
   "packages": [
     "google-noto-sans-cjk-fonts", "qt6-qttranslations",
+    "libayatana-appindicator-gtk3", "libgudev", "python3-gobject-base", "libnotify", "polkit",
     "plasma-welcome", "plasma-milou", "plasma-systemsettings", "kinfocenter", "accountsservice",
     "pam-kwallet",
     "bash-color-prompt", "bash-completion",

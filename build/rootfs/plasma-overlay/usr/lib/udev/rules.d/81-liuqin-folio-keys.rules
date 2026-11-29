@@ -1,0 +1,6 @@
+# Match the embedded Consumer HID child. The basic descriptor has no relative axes.
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", DEVPATH=="*/4-004c/0018:15D9:00A4.*/input/input*/event*", \
+  ATTRS{name}=="Xiaomi Consumer", ATTRS{capabilities/rel}=="0", TEST=="/var/lib/liuqin-folio-keys/custom", \
+  ENV{KEYBOARD_KEY_c0070}="f1", ENV{KEYBOARD_KEY_c006f}="f2", \
+  ENV{KEYBOARD_KEY_c00b6}="f7", ENV{KEYBOARD_KEY_c00cd}="f8", ENV{KEYBOARD_KEY_c00b5}="f9", ENV{KEYBOARD_KEY_c00e2}="f10", \
+  ENV{KEYBOARD_KEY_c00ea}="f11", ENV{KEYBOARD_KEY_c00e9}="f12", RUN{builtin}+="keyboard"

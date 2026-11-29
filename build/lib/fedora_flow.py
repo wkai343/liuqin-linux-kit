@@ -105,6 +105,7 @@ class FedoraFlow(Flow):
             '--sensors',str(sensors),'--busybox',tools['BUSYBOX'],'--out',str(out/'rpms'),'--version',self.version],
             env=dict(STORAGE_SCOPE_CC=storage['compiler']))
         return self.stage('fedora-device-rpms',dict(sensors=sha(sensors),
+            folio=tree_identity(PROJECT/'device/folio-firmware'),
             sensor_claim=sha(PROJECT/'device/sensors-overlay/etc/polkit-1/rules.d/49-liuqin-sensorproxy.rules'),
             firmware=tree_identity(PROJECT/'device/firmware'),speakers=tree_identity(board/'speaker-firmware'),
             speaker_builder=sha(PROJECT/'build/lib/speaker_firmware.py'),
