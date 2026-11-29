@@ -88,7 +88,7 @@ Fedora 图形启动先使用固件帧缓冲，再交给原生 DRM；接管仍需
 
 ### 登录与会话启动
 
-[liuqin-login-ready](../build/rootfs/plasma-overlay/usr/libexec/liuqin-login-ready)只等待内屏 DRM、
+[liuqin-login-ready](../device/rootfs-overlay/usr/libexec/liuqin-login-ready)只等待内屏 DRM、
 同一设备的渲染节点、触摸、电源键和背光完成 udev 初始化，代替全局 udev 等待。
 它核对机型、字符设备号、内屏连接状态和模式；必要设备缺失或检查失败时阻止登录启动，
 等待上限为 8 秒。存储保护、logind 和 Plymouth 交接顺序保持不变。
