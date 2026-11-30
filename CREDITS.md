@@ -11,7 +11,7 @@ Liuqin Linux Kit 衍生自 **yzddmr6** 的[xiaomipad-6pro-mainline](https://gith
 
 ## 内核与设备适配
 
-本项目将已有的 Liuqin 适配迁移到 Linux 7.3 系列，沿用 yzddmr6 的设备内核和 SM8450 主线社区的工作。Fedora 和原生 Rec 都从 kernel.org 的 Linux stable `v7.3.6` 构建，该版本基于 Torvalds 主线 `v7.3`。Rec 在公共补丁上增加维护专用配置和补丁。两套内核的来源锁分别是 `build/kernel/source.json` 和 `build/recovery/kernel/source.json`。[原设备内核](https://github.com/yzddmr6/linux-sm8450-liuqin) · [SM8450 主线](https://github.com/sm8450-mainline/linux)
+本项目将已有的 Liuqin 适配迁移到 Linux 7.3 系列，沿用 yzddmr6 的设备内核和 SM8450 主线社区的工作。Fedora、Arch Linux ARM 和原生 Rec 都从 kernel.org 的 Linux stable `v7.3.6` 构建，该版本基于 Torvalds 主线 `v7.3`。Rec 在公共补丁上增加维护专用配置和补丁。两套内核的来源锁分别是 `build/kernel/source.json` 和 `build/recovery/kernel/source.json`。[原设备内核](https://github.com/yzddmr6/linux-sm8450-liuqin) · [SM8450 主线](https://github.com/sm8450-mainline/linux)
 
 本机硬件行为对照小米公开源码和 M81 量产 ROM `OS2.0.6.0.VMYCNXM`。镜像校验值见 `shared/liuqin-rom-images.json`，相应补丁和来源声明记录原厂依据。Linux 适配沿用所修改文件的许可，保留原作者、SPDX 和评审记录。[来源声明](NOTICE)
 
@@ -51,12 +51,16 @@ CS35L41 扬声器保护程序和通用调音来自 Xiaomi 的 OS2.0.6.0.VMYCNXM 
 指纹 libfprint TOD 与 fprintd 直接使用上游归档，固定记录见 `device/fingerprint/oem/SOURCE_LOCK.json`。
 
 原生 Rec 工具运行环境由 [Buildroot](https://buildroot.org/) 构建，使用 musl、BusyBox、Python、GNU tar、e2fsprogs、Btrfs、F2FS、GPT fdisk 等上游项目。固定来源与配置见 `build/runtime/`，包版本和许可证随镜像保留，对应源码及构建材料保存在 `runtime-sources.tar`；各组件继续按自身许可分发。
-Fedora initramfs 与板级包的 BusyBox 从 [BusyBox 上游](https://busybox.net/) 源码构建，版本、配置和对应源码材料见 `build/busybox/`。
+目标系统 initramfs 与板级设备层的 BusyBox 从 [BusyBox 上游](https://busybox.net/) 源码构建，版本、配置和对应源码材料见 `build/busybox/`。
 
 Fedora 基础系统来自 Fedora Project 的官方 ARM64 Container Base，固定来源、SHA256 和签名指纹
 见 `build/rootfs/fedora-source.json`。Fedora 初始化直接使用 Fedora 官方 `plasma-setup` 软件包，
 由发行版维护 KDE Plasma Setup 的打包与更新，包括 Kristen McWilliam、Carl Schwan、Devin Lin 等贡献者的工作；原作者、SPDX 和许可证随官方包保留，
 本项目不再分发 Fedora 向导的自编译版本或账号创建补丁。
+
+Arch 配方使用 Arch Linux ARM 项目的 Generic AArch64 根系统和签名软件仓库。基础归档与发布密钥记录在 `build/rootfs/archlinuxarm-source.json`。首次启动向导从 KDE Plasma Setup 的发行源码构建，软件包保留上游许可，构建配方见 `build/plasma-setup/PKGBUILD`。[Arch Linux ARM](https://archlinuxarm.org/platforms/armv8/generic) · [KDE Plasma Setup](https://invent.kde.org/plasma/plasma-setup)
+
+Arch 的 paru 软件包使用 Morganamilo 发布的 AArch64 程序，OBS 插件构建使用 OBS Project 发布标签中的 libobs 开发库。FFmpeg 保留 Arch Linux ARM 维护的打包选项及 Chromium 补丁，叠加本项目共用的 Iris 补丁。锁定的来源和摘要见 `build/arch-packages/sources.json`。[paru](https://github.com/Morganamilo/paru) · [OBS Studio](https://github.com/obsproject/obs-studio) · [Arch Linux ARM PKGBUILDs](https://github.com/archlinuxarm/PKGBUILDs)
 
 Fedora 的 GPU 使用率监测使用 KDE 的 [KSystemStats](https://invent.kde.org/plasma/ksystemstats)，
 包括 Arjen Hiemstra、David Edmundson、David Redondo 等贡献者。守护进程与其他统计插件使用 Fedora 官方包，

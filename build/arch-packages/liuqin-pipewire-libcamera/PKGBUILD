@@ -1,0 +1,31 @@
+pkgname=liuqin-pipewire-libcamera
+pkgver=1.6.11
+pkgrel=4
+arch=(aarch64)
+pkgdesc='Liuqin PipeWire camera backend and WirePlumber rules'
+license=(MIT)
+depends=(wireplumber pipewire-libcamera libcamera libcamera.so python)
+prepare() {
+  tar -xf "$startdir/input/pipewire.tar.gz"
+  cd "pipewire-$pkgver"
+  patch --batch --fuzz=0 -Np1 -i "$startdir/input/0001-libcamera-preferred-size.patch"
+}
+build() {
+  cd "pipewire-$pkgver"
+  local plugin=spa/plugins/libcamera
+  cc $CFLAGS -fPIC -Ispa/include -c "$plugin/libcamera.c" -o libcamera.o
+  local unit
+  for unit in libcamera-device libcamera-manager libcamera-source; do
+    c++ $CXXFLAGS -std=gnu++20 -fPIC -Ispa/include $(pkg-config --cflags libcamera) \
+      -c "$plugin/$unit.cpp" -o "$unit.o"
+  done
+  c++ -shared $LDFLAGS -Wl,-z,defs -o libspa-liuqin-libcamera.so \
+    libcamera{,-device,-manager,-source}.o $(pkg-config --libs libcamera) -pthread
+}
+package() {
+  cd "pipewire-$pkgver"
+  install -Dm755 libspa-liuqin-libcamera.so "$pkgdir/usr/lib/spa-0.2/libcamera/libspa-liuqin-libcamera.so"
+  install -Dm755 -t "$pkgdir/usr/bin" "$startdir/input/liuqin-camera-focus"
+  install -Dm644 -t "$pkgdir/usr/share/wireplumber/wireplumber.conf.d" "$startdir/input/60-liuqin-camera-format.conf"
+  install -Dm644 COPYING "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}

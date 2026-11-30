@@ -1,0 +1,17 @@
+pkgname=liuqin-folio-fw
+pkgver=1
+pkgrel=1
+arch=(aarch64)
+pkgdesc='Offline updater and firmware for the Xiaomi type 0x02 folio'
+license=(MIT LicenseRef-Proprietary)
+depends=(python systemd kmod)
+package() {
+  cd "$startdir/input/folio"
+  sha256sum -c <<'SUMS'
+cf3d55420c7825c4aca79280e2221e8da433415d88f7297787e7a5ad459986b5  images/stock.bin
+a0859b976c6ecad71fd008f810cd6f5159f72a6312cf3a3592a76ec8a33b4158  images/custom.bin
+SUMS
+  install -Dm755 liuqin-folio-fw "$pkgdir/usr/local/bin/liuqin-folio-fw"
+  install -Dm644 -t "$pkgdir/usr/local/share/liuqin-folio-fw" images/{custom,stock}.bin
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}

@@ -55,14 +55,24 @@ def char_node(device, node):
         raise NotReady(f'noncanonical or mismatched character device: {node}')
 
 
-def required_devices():
+def required_devices(probed=None):
     drm = SYS / 'class/drm'
     card = one((p for p in drm.glob('card[0-9]*') if p.name[4:].isdigit()
                 and compatible(p / 'device/of_node/compatible', 'qcom,sm8450-dpu')),
                'internal DRM card')
     panel = one(card.parent.glob(card.name + '-DSI-*'), 'internal DSI connector')
-    if read(panel / 'status') != 'connected' or not read(panel / 'modes'):
-        raise NotReady('internal DSI panel has no connected mode')
+    status = read(panel / 'status')
+    modes = read(panel / 'modes')
+    # Reading these attributes only returns the DRM mode cache. On a boot
+    # without Plymouth or fbcon there may not have been a first KMS client.
+    if (probed is not None and panel not in probed and
+            (status == 'unknown' or (status == 'connected' and not modes))):
+        (panel / 'status').write_text('detect\n')
+        probed.add(panel)
+        status = read(panel / 'status')
+        modes = read(panel / 'modes')
+    if status != 'connected' or not modes:
+        raise NotReady(f'internal DSI panel has no connected mode (status={status})')
     render = one((p for p in drm.glob('renderD*')
                   if (p / 'device').resolve() == (card / 'device').resolve()),
                  'render node for the internal DRM card')
@@ -90,9 +100,10 @@ def wait_ready(timeout=TIMEOUT):
     started = time.monotonic()
     deadline = started + timeout
     reason = 'devices have not appeared'
+    probed = set()
     while time.monotonic() < deadline:
         try:
-            paths = required_devices()
+            paths = required_devices(probed)
         except (OSError, ValueError) as error:
             reason = str(error)
             time.sleep(min(.05, max(0, deadline - time.monotonic())))

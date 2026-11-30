@@ -196,7 +196,7 @@ class FedoraTests(unittest.TestCase):
             directory.mkdir(parents=True)
             (directory/'COPYING').write_text('test fixture')
         root = self.work/'payload'
-        with patch.object(board, 'PROJECT', project):
+        with patch('device_payload.PROJECT', project):
             board.sensor_payload(archive, root)
         self.assertEqual((root/rule).read_bytes(), (overlay/rule).read_bytes())
         self.assertIn('claim-sensor', (root/rule).read_text())
@@ -566,6 +566,20 @@ class FedoraTests(unittest.TestCase):
                 self.assertIn('plasma-keyboard',requested)
                 self.assertIn('ksystemstats',requested)
                 self.assertIn('kate',requested)
+                self.assertIn('plasma-desktop',requested)
+
+    def test_default_desktop_installs_the_comps_group_with_tablet_packages(self):
+        data=root_builder.common.recipe(PROJECT/'build/rootfs/fedora-plasma.json')
+        with patch.object(root_builder,'chroot') as chroot:
+            root_builder.install_desktop_packages(self.work,data,['/tmp/board.rpm'])
+        command=chroot.call_args_list[0].args[1]
+        self.assertTrue({'@kde-desktop','--setopt=optional_metadata_types=comps','/tmp/board.rpm',
+                         'plasma-keyboard','kwin-doc','plasma-setup','obs-studio'} <= set(command))
+        self.assertTrue({'plasma-desktop','kwin','dolphin','plasma-welcome'}.isdisjoint(command))
+        path=self.work/'recipe.json'
+        path.write_text(json.dumps(dict(data,remove=['@kde-desktop'])))
+        with self.assertRaises(ValueError):
+            root_builder.common.recipe(path)
 
     def test_ffmpeg_obs_plugin_and_desktop_share_one_dependency_transaction(self):
         packages=['/tmp/liuqin-packages/ffmpeg-free-local.rpm','/tmp/liuqin-packages/libavcodec-free-local.rpm',

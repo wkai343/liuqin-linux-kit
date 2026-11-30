@@ -3,10 +3,10 @@
 """Execute the theme with the installed Plymouth interpreter and in-memory display mocks.
 
 Run one viewport/angle per process. No daemon, VT, input or display device is opened.
-Requires Fedora's plymouth-plugin-script and plymouth-theme-spinner packages.
+Requires Plymouth's script plugin and spinner theme.
 """
 from pathlib import Path
-import argparse,ctypes as C,ctypes.util,json,hashlib,os,tempfile
+import argparse,ctypes as C,ctypes.util,json,hashlib,os,struct,tempfile
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--template',type=Path,default=Path(__file__).resolve().parents[2]/'device/boot/splash/theme.script.in')
 parser.add_argument('--plugin',type=Path,default=Path('/usr/lib64/plymouth/script.so'))
@@ -61,7 +61,16 @@ Plymouth.SetDisplayMessageFunction=fun(cb) { global.message_cb=cb; };
 Plymouth.SetHideMessageFunction=fun(cb) { global.hide_cb=cb; };
 Plymouth.SetQuitFunction=fun(cb) { global.quit_cb=cb; };
 '''
-expected={0:(149,43,375.5,1341.12,434,992),90:(43,149,34.28,645.5,254,704),180:(149,43,375.5,55.88,434,416),270:(43,149,822.72,645.5,614,704)}[angle]
+# Packaged watermarks have different sizes. Keep the same independently
+# measured sprite centres at the 900-wide reference viewport.
+with (args.assets/'watermark.png').open('rb') as watermark:
+    header=watermark.read(24)
+assert header[:8]==b'\x89PNG\r\n\x1a\n' and header[12:16]==b'IHDR'
+w,h=struct.unpack('>II',header[16:24])
+cx,cy,sx,sy={0:(450,1362.62,434,992),90:(55.78,720,254,704),
+             180:(450,77.38,434,416),270:(844.22,720,614,704)}[angle]
+if angle in (90,270):w,h=h,w
+expected=(w,h,cx-w/2,cy-h/2,sx,sy)
 checks=r'''
 Check(refresh_rate==30);
 Check(logo.image.GetWidth()==EXPECTED_W*unit);
@@ -111,4 +120,4 @@ x,y=original['centroid_x'],original['centroid_y'];w,h=original['width'],original
 want={0:(x,y),90:(h-1-y,x),180:(w-1-x,h-1-y),270:(y,w-1-x)}[angle]
 assert abs(rotated['centroid_x']-want[0])<1.25
 assert abs(rotated['centroid_y']-want[1])<1.25
-print(json.dumps({'viewport':[width,height],'actual_fedora_interpreter':True,'actual_png_and_rotation_library':True,'clockwise_degrees':angle,'pixel_direction_verified':True,'theme_sha256':hashlib.sha256(source.encode()).hexdigest(),'display_objects':'in-memory mocks only','results':values,'reference_alpha':original,'rotated_alpha':rotated},indent=2))
+print(json.dumps({'viewport':[width,height],'interpreter':str(plugin),'actual_png_and_rotation_library':True,'clockwise_degrees':angle,'pixel_direction_verified':True,'theme_sha256':hashlib.sha256(source.encode()).hexdigest(),'display_objects':'in-memory mocks only','results':values,'reference_alpha':original,'rotated_alpha':rotated},indent=2))

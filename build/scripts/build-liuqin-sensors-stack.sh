@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Reproducibly build the liuqin SSC userspace as an arm64 extension layer.
-# The Fedora root is mounted as a read-only overlay lowerdir; package setup
+# The target root is mounted as a read-only overlay lowerdir; package setup
 # and compilation cannot mutate the release root. Exact ROM configuration
 # is copied into the output, while per-device registry/calibration is excluded.
 set -eu
@@ -10,7 +10,7 @@ export LC_ALL=C
 
 project_root=$(CDPATH= cd -- "$(dirname -- "$(realpath -- "$0")")/../.." && pwd)
 . "$project_root/device/sensors/build-environment.sh"
-rootfs=${ROOTFS:?"set ROOTFS to the prepared Fedora ARM64 build root"}
+rootfs=${ROOTFS:?"set ROOTFS to the prepared ARM64 build root"}
 source_manifest=${SOURCE_MANIFEST:-$project_root/device/sensors/sources.manifest}
 source_cache=${SOURCE_CACHE:-$project_root/inputs/sensor-stack-src}
 rom_sensors=${ROM_SENSORS:-$project_root/inputs/roms/liuqin/OS2.0.6.0.VMYCNXM/extracted/super-work/vendor-extract/etc/sensors}
@@ -25,8 +25,12 @@ iio_release_patch=${IIO_RELEASE_PATCH:-$project_root/device/sensors/patches/0005
 iio_availability_patch=${IIO_AVAILABILITY_PATCH:-$project_root/device/sensors/patches/0006-iio-sensor-proxy-broadcast-sensor-availability.patch}
 out_dir=${OUT_DIR:-$project_root/out/liuqin-sensors-stack}
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 12)}
-libdir=lib64
-dependency_record=fedora
+dependency_record=${SENSOR_DISTRIBUTION:-fedora}
+case $dependency_record in
+fedora) libdir=lib64 ;;
+archlinuxarm) libdir=lib ;;
+*) printf 'Unsupported sensor build distribution: %s\n' "$dependency_record" >&2; exit 1 ;;
+esac
 export SENSOR_LIBDIR=$libdir
 resume=${RESUME:-0}
 assemble_only=${ASSEMBLE_ONLY:-0}
@@ -240,7 +244,20 @@ mounted_resolv=1
 
 case $assemble_only in
 0)
-say "installing isolated Fedora arm64 build dependencies"
+say "installing isolated $dependency_record arm64 build dependencies"
+if [ "$dependency_record" = archlinuxarm ]; then
+	run_sensor_chroot "$merged" pacman-key --init
+	run_sensor_chroot "$merged" pacman-key --populate archlinuxarm
+	set --
+	[ "$(uname -m)" = aarch64 ] || set -- --disable-sandbox
+	run_sensor_chroot "$merged" pacman -Syu --needed --noconfirm "$@" base-devel meson ninja \
+		python python-gobject python-protobuf python-dbus python-dbusmock python-psutil \
+		qrtr-git umockdev gobject-introspection glib2-devel libqmi protobuf-c protobuf libgudev polkit systemd json-c
+	run_sensor_chroot "$merged" gpgconf --homedir /etc/pacman.d/gnupg --kill all
+	grep -qx 'fr_FR.UTF-8 UTF-8' "$merged/etc/locale.gen" ||
+		printf '%s\n' 'fr_FR.UTF-8 UTF-8' >>"$merged/etc/locale.gen"
+	run_sensor_chroot "$merged" locale-gen
+else
 	# Match the desktop builder's transient repository overrides; leave the
 	# Fedora root's installed repository configuration and GPG checks intact.
 	JOBS=$jobs run_sensor_chroot "$merged" dnf -y --setopt=install_weak_deps=False \
@@ -255,6 +272,7 @@ say "installing isolated Fedora arm64 build dependencies"
 		qrtr-libs qrtr-devel umockdev umockdev-devel glibc-langpack-fr \
 		glib2-devel libqmi-devel protobuf-c-devel protobuf-c-compiler protobuf-compiler \
 		libgudev-devel polkit-devel systemd-devel json-c-devel
+fi
 
 # Test dependencies belong in the ARM64 environment, checked before compiling
 # any component rather than discovering missing modules in a later Meson setup.
@@ -420,7 +438,11 @@ cleanup_ssc_server
 trap - EXIT HUP INT TERM
 DESTDIR=/build/dest meson install -C /build/work/iio-sensor-proxy
 
-rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n' | LC_ALL=C sort >/build/dest/fedora-build-deps.tsv
+if [ "$SENSOR_LIBDIR" = lib ]; then
+	pacman -Q | tr ' ' '\t' >/build/dest/archlinuxarm-build-deps.tsv
+else
+	rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n' | LC_ALL=C sort >/build/dest/fedora-build-deps.tsv
+fi
 EOF
 chmod 0755 "$merged/build/build.sh"
 JOBS=$jobs run_sensor_chroot "$merged" /build/build.sh "$listener_patch_sha256"

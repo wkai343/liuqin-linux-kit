@@ -1,0 +1,20 @@
+# Keep the official Arch Linux ARM codec set, ABI provides and Chromium patch.
+source "$startdir/input/PKGBUILD.arch"
+arch=(aarch64)
+pkgrel=2.1
+makedepends+=(perl)
+# Arch installs pod2man here. makepkg runs without the login-shell profile.
+export PATH="$PATH:/usr/bin/core_perl"
+source=()
+b2sums=()
+validpgpkeys=()
+
+prepare() {
+  tar -xf "$startdir/input/ffmpeg-$pkgver.tar.xz"
+  mv "ffmpeg-$pkgver" ffmpeg
+  cd ffmpeg
+  patch --batch --fuzz=0 -Np1 -i "$startdir/input/chromium.patch"
+  while read -r change; do
+    patch --batch --fuzz=0 -Np1 -i "$startdir/input/$change"
+  done < "$startdir/input/series"
+}

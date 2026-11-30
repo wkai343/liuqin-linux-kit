@@ -545,7 +545,7 @@ if [ -n "${BOOT_SPLASH_RUNTIME:-}" ]; then
         --contract "$native_root_contract" --staging "$staging" --kernel-config "$KERNEL_CONFIG" --cc "$slot_success_gcc"
 fi
 if [ "$charger_mode" = 1 ]; then
-    python3 "$project_root/build/lib/charger_runtime.py" "${CHARGER_RUNTIME:?set CHARGER_RUNTIME to the built Fedora charger runtime}" \
+    python3 "$project_root/build/lib/charger_runtime.py" "${CHARGER_RUNTIME:?set CHARGER_RUNTIME to the built target charger runtime}" \
         "$staging" --config "$KERNEL_CONFIG" --contract "$native_root_contract" --modules "${SPLASH_KERNEL_MODULES_DIR:?set target modules}"
     mkdir -p "$staging/usr/local/libexec" "$staging/usr/share/liuqin"
     for helper in liuqin-mipps-auth liuqin-charge-thermal; do

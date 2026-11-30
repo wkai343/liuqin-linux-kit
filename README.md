@@ -1,6 +1,6 @@
 # Liuqin Linux Kit
 
-面向 **小米平板 6 Pro（liuqin，SM8475）** 的 Linux 构建、设备适配与 Android/Linux 安装工具。默认从官方 Fedora 45 ARM64 基础系统构建 KDE Plasma，目标内核为 Linux 7.3.6。
+面向 **小米平板 6 Pro（liuqin，SM8475）** 的 Linux 构建、设备适配与 Android/Linux 安装工具。默认从官方 Fedora 45 ARM64 基础系统构建 KDE Plasma，也可选择 Arch Linux ARM 的 Plasma 配方。目标内核为 Linux 7.3.6。
 
 [安装助手](docs/INSTALLER-GUI.md) · [构建指南](docs/BUILD.md) · [内核适配清单](docs/HARDWARE.md) · [文档索引](docs/README.md)
 
@@ -17,7 +17,7 @@
 | 安装器 | 先读真实分区，再选系统材料；统一备份、方案确认、限定写入和回读 |
 | 引导管理 | 电脑或具备相应能力的 Rec 切换默认系统；支持中断检查与重复引导快照回收 |
 | 固定 Rec | A 槽固定、冷启动及恢复已验证。镜像按设备与固件匹配，跨 ROM 保护核对安装后的启动链 |
-| 内核升级 | Fedora 提供配套的版本化 RPM，系统内自动写引导默认停用 |
+| 内核升级 | Fedora 与 Arch Linux ARM 分别提供版本化 RPM 和 pacman 包，系统内自动写引导默认停用 |
 
 ## 使用安装器
 
@@ -50,6 +50,8 @@ devbox run fetch-rom
 devbox run plan
 devbox run build -- --export-dir out/releases/my-fedora-build
 ```
+
+Arch Linux ARM 使用 `build/rootfs/archlinuxarm-plasma.json`，和 Fedora 一样在首次开机时通过 Plasma Setup 创建账号。配置方法见[构建指南](docs/BUILD.md#构建-arch-linux-arm)。
 
 导出目录须尚不存在。构建完成后可用 `uv run --project installer installer/install-gui.py --bundle out/releases/my-fedora-build` 打开这组配套文件。安装所需的 [Rec 镜像](docs/NATIVE-RECOVERY.md#构建与交付)单独构建。
 

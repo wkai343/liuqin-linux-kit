@@ -191,15 +191,16 @@ H.264/H.265 的有效 MP4 短片已同时检查 60 帧像素摘要及 PTS，与�
 | Qt 6.11 FFmpeg 后端 | 自动选择 V4L2 wrapper | 当前选择软件解码 | 普通 NV12 图像上传，不能算作零拷贝 |
 | Qt 6.11 GStreamer 后端 | 自动 V4L2 硬解 | 自动 V4L2 硬解 | 默认仍可能上传图像；下述启动入口允许 DMA-BUF 协商 |
 
+Arch Linux ARM Firefox 161 的发行版入口可直接使用 Iris 解码 H.264 和 HEVC。VP9 默认交给内置 FFVPX，以软件解码。核对 VP9 时应从 Plasma 菜单正常启动，检查 RDD 进程实际使用的 `vp9_v4l2m2m`、硬件加速标记和输出帧数。[Firefox 入口与兼容名单](../build/firefox/README.md)
+
 默认镜像为 mpv 和 Haruna 安装系统级偏好，不覆盖已有配置或用户显式设置。
 mpv 的 `auto` 安全列表未包含 `v4l2m2m`，因此需要先列出它，再保留普通自动回退。
 Haruna 对应设置为 `/etc/xdg/haruna/haruna.conf` 中的
 `[Playback] HWDecoding=v4l2m2m,auto`。两者都是配置调整，不重建播放器。
 
 Firefox 使用独立的[系统 FFmpeg 启动适配](../build/firefox/README.md)。默认构建安装
-`/usr/local/bin/firefox`，兼容名单内的版本才启用私有媒体库映射；官方浏览器文件不改写，
-但适配进程中的媒体库会变化。未验证的浏览器或 FFmpeg 更新自动使用原版媒体库，
-此时 VP9 恢复软件解码，不阻止 Firefox 更新。已有浏览器须完全退出后重新启动。
+`/usr/local/bin/firefox`，已验证的组合沿用原有库映射。浏览器更新后，启动器会检查配套系统 FFmpeg 与 Firefox 内置库的接口，
+通过后只让内置模块跳过 VP9 软件解码器。接口不兼容时使用原版。更新后须完全退出浏览器再从菜单启动。
 短测覆盖播放、重播、Opus/AAC 音轨、AV1 软件解码、WebAudio FFT、主动禁用硬解和
 未知版本回退；不包含扬声器主观听音验收。关闭方法与兼容名单维护见上述说明。
 
@@ -262,6 +263,10 @@ H.265 则在初始化后明确返回不支持：该版本的 stateful 解码器�
 H.264 / H.265 的 Iris 硬编选项，不替换 OBS、libobs 或官方插件，也不依赖 VA-API。
 使用本项目修复版系统 FFmpeg，支持 8-bit NV12/SDR、VBR 目标码率和关键帧间隔。
 入口是「输出 → 高级 → 录像 → 标准」，编码器名称含 `V4L2 / Iris`。
+
+Arch Linux ARM 镜像预装同一独立插件，可配合另行安装的原生 OBS 33.0.3 使用。仅启用 OBS 自带模块时，标准录像缺少 Iris 编码器；
+自定义 FFmpeg 输出的 Matroska 写头与停录后的尾帧都需要单独核对。
+验证插件时应分别录制 H.264、HEVC 的 MKV 和 MP4，用 `ffprobe -count_frames` 检查文件中可解码的帧数。[录像短测](../tests/video/obs-v4l2-record.py)
 
 官方 OBS `32.2.2-3.fc45` 的自带 FFmpeg 插件只注册了本机可用的软件视频编码器。
 其「自定义输出（FFmpeg）」虽能调用硬件，却在 H.264/MKV 写头时失败，TS 短测也有

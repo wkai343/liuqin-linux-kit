@@ -8,7 +8,7 @@ PROJECT = Path(__file__).resolve().parents[2]
 ANGLES = (0, 90, 180, 270)
 
 
-def theme_files():
+def theme_files(brand='Fedora'):
     template = (PROJECT/'device/boot/splash/theme.script.in').read_text()
     if template.count('@ROTATION@') != 1:
         raise ValueError('invalid oriented splash template')
@@ -18,22 +18,77 @@ def theme_files():
         base = 'usr/share/plymouth/themes/' + name
         result[base+'/theme.script'] = template.replace('@ROTATION@', str(angle))
         result[base+'/'+name+'.plymouth'] = (
-            '[Plymouth Theme]\nName=Fedora\nDescription=Fedora boot and shutdown screen\n'
+            f'[Plymouth Theme]\nName={brand}\nDescription={brand} boot and shutdown screen\n'
             'ModuleName=script\n\n[script]\n'
             'ImageDir=/usr/share/plymouth/themes/spinner\n'
             'ScriptFile=/' + base + '/theme.script\n')
     return result
 
 
-def install_themes(root):
+def install_themes(root, brand='Fedora'):
     root = Path(root).resolve()
-    for name, content in theme_files().items():
+    for name, content in theme_files(brand).items():
         path = root/name
         if any(parent.is_symlink() for parent in [path, *path.parents] if parent.is_relative_to(root)):
             raise ValueError('splash destination traverses a symlink: '+name)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
         path.chmod(0o644)
+
+
+def boot_splash_files():
+    files={
+        'etc/plymouth/plymouthd.conf':'[Daemon]\nTheme=spinner\nShowDelay=0\nDeviceTimeout=5\n',
+        'usr/libexec/liuqin-plymouth-guard':
+            (PROJECT/'device/boot/splash/plymouth-guard.py').read_text(),
+        # The initramfs may already own the display. Bound every root-stage
+        # client, including read-write, which otherwise blocks sysinit forever.
+        'etc/systemd/system/plymouth-start.service.d/10-liuqin.conf':
+            '[Service]\nExecStart=\n'
+            'ExecStart=/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard start\n'
+            'ExecStartPost=\n'
+            'ExecStartPost=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard show\n'
+            'TimeoutStartSec=20\n',
+        'etc/systemd/system/plymouth-read-write.service.d/10-liuqin.conf':
+            '[Unit]\nAfter=plymouth-start.service\n'
+            '[Service]\nExecStart=\n'
+            'ExecStart=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard read-write\n'
+            'TimeoutStartSec=10\n',
+        'etc/systemd/system/plymouth-quit.service.d/10-liuqin.conf':
+            '[Service]\nExecStart=\n'
+            'ExecStart=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard quit\n'
+            'TimeoutStartSec=8\n',
+        'etc/systemd/system/plymouth-quit-wait.service.d/10-liuqin.conf':
+            '[Service]\nExecStart=\n'
+            'ExecStart=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard wait\n'
+            'TimeoutStartSec=8\n',
+    }
+    for name,mode in (('poweroff','shutdown'),('halt','shutdown'),('reboot','reboot')):
+        files['etc/systemd/system/plymouth-'+name+'.service.d/30-liuqin-orientation.conf']=(
+            '[Service]\nEnvironment="LIUQIN_PLYMOUTH_CMDLINE=rhgb quiet"\n'
+            'EnvironmentFile=-/run/liuqin-splash-orientation/plymouth.env\n'
+            'ExecStartPre=-/usr/bin/python3 /usr/libexec/liuqin-splash-orientation prepare\n'
+            'ExecStart=\nExecStart=/usr/bin/plymouthd --mode='+mode+' --attach-to-session '
+            '--kernel-command-line=${LIUQIN_PLYMOUTH_CMDLINE}\n')
+    return files
+
+
+def configure_splash(root, brand='Fedora'):
+    from rootfs_common import write_config
+
+    install_themes(root, brand)
+    for name, content in boot_splash_files().items():
+        write_config(root, name, content)
+    units = root/'etc/systemd/system'
+    links = {'graphical.target.wants/liuqin-splash-orientation.service': '../liuqin-splash-orientation.service'}
+    for target, name in (('sysinit', 'start'), ('multi-user', 'quit'), ('multi-user', 'quit-wait')):
+        unit = 'plymouth-'+name+'.service'
+        links[target+'.target.wants/'+unit] = '/usr/lib/systemd/system/'+unit
+    for name, target in links.items():
+        link = units/name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(target)
 
 
 def read_runtime_manifest(runtime):

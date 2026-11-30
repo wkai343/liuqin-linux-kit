@@ -1,0 +1,28 @@
+pkgname=kamoso
+pkgver=26.08.3
+pkgrel=1.1
+arch=(aarch64)
+pkgdesc='KDE camera with Liuqin rear tap focus, flash and Iris recording'
+license=(GPL-2.0-or-later)
+depends=(gst-plugin-qml6 gst-plugins-bad gst-plugins-good gstreamer kconfig kcoreaddons ki18n
+         kio kirigami kirigami-addons kitemviews knotifications purpose qt6-declarative
+         python-dbus python-gobject pipewire gst-plugin-pipewire)
+makedepends=(extra-cmake-modules glib2-devel kdoctools ninja)
+prepare() {
+  tar -xf "$startdir/input/source.tar"
+  cd "$pkgname-$pkgver"
+  while read -r change; do
+    patch --batch --fuzz=0 -Np1 -i "$startdir/input/$change"
+  done < "$startdir/input/series"
+}
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr \
+    -DKDE_INSTALL_LIBDIR=lib -DKDE_INSTALL_LIBEXECDIR=libexec -DBUILD_TESTING=OFF
+  cmake --build build --parallel "$LIUQIN_JOBS"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm755 "$startdir/input/liuqin-camera-focus" "$pkgdir/usr/libexec/kamoso-liuqin-focus"
+  install -Dm755 -t "$pkgdir/usr/libexec" "$startdir/input/liuqin-flashlight-service"
+  install -Dm644 -t "$pkgdir/usr/share/dbus-1/services" "$startdir/input/org.liuqin.Flashlight.service"
+}

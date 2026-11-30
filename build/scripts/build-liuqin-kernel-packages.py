@@ -54,6 +54,8 @@ def build(kernel, modules, boot_image, output, version, kernel_source=None, pack
     if not re.fullmatch(r'[0-9][a-z0-9.+-]*liuqin[a-z0-9.+-]*', release):
         raise ValueError('软件包的 kernel release 需要包含 liuqin，且只使用小写字母、数字、点、加号或连字符。')
     boot = boot_interface(boot_image)
+    if boot.get('boot_target'):
+        raise ValueError('内核包需要未绑定设备的发布 boot 镜像。')
     if boot['profile'] != b'native-updatable\n' or boot['contract'] != content:
         raise ValueError('boot.img 与内核/模块不是同一组内核产物。')
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -160,6 +162,11 @@ def build(kernel, modules, boot_image, output, version, kernel_source=None, pack
             if package_format=='deb':
                 subprocess.run(['dpkg-deb', '--root-owner-group', '--build', str(root),
                                 str(packages / f'{name}_{package_version}_arm64.deb')], check=True)
+            elif package_format=='pacman':
+                sys.path.insert(0,str(PROJECT/'build/lib'))
+                import arch_kernel_package
+                arch_kernel_package.build(root,name,package_version,packages,release=release,identity=identity,
+                    tools_version=TOOLS_VERSION,helper=PROJECT/'device/boot/alpm-kernel')
             elif package_format=='rpm':
                 sys.path.insert(0,str(PROJECT/'build/lib'))
                 from rpm_package import build as rpm
@@ -196,7 +203,7 @@ def build(kernel, modules, boot_image, output, version, kernel_source=None, pack
                     license='GPL-2.0-only' if root in (image,module) else 'MIT',
                     summary='Liuqin versioned kernel package',posttrans=posttrans,
                     owned_directories=directories)
-            else:raise ValueError('需要 deb 或 rpm 包格式。')
+            else:raise ValueError('需要 deb、rpm 或 pacman 包格式。')
         record = dict(status='OFFLINE_BUILT_NOT_DEVICE_TESTED', release=release,
                       source=recorded['commit'],
                       image_sha256=identity['image_sha256'], modules_sha256=identity['modules_sha256'],
@@ -214,7 +221,7 @@ def main():
     parser.add_argument('--boot-image', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--version', required=True)
-    parser.add_argument('--format', choices=('deb','rpm'), default='deb')
+    parser.add_argument('--format', choices=('deb','rpm','pacman'), default='deb')
     parser.add_argument('--kernel-source', type=Path, help='defaults to source recorded in kernel build-inputs.json')
     args = parser.parse_args()
     print(build(args.kernel_out, args.modules_dir, args.boot_image, args.out, args.version, args.kernel_source,args.format))

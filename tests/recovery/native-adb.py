@@ -115,6 +115,8 @@ class AdbTests(unittest.TestCase):
         t.remote=Mock(side_effect=[b'40001\n',b'40002\n']);calls=[]
         def adb(*args,**kwargs):
             calls.append(args)
+            if args==('raw','reverse:killforward:tcp:localhost:40002'):
+                return b"FAIL0028listener 'tcp:localhost:40002' not found"
             if args[0]=='raw':
                 self.assertIn('reverse:forward:norebind:tcp:localhost:',args[1])
                 if ':40001;' in args[1]:
@@ -126,7 +128,9 @@ class AdbTests(unittest.TestCase):
         with patch.object(native_adb.http.server,'ThreadingHTTPServer',return_value=server) as factory,patch.object(native_adb.threading,'Thread'):
             with t.http_server(object) as url:self.assertEqual(url,'http://127.0.0.1:40002')
         factory.assert_called_once_with(('127.0.0.1',0),object)
-        self.assertEqual(len(calls),3);self.assertEqual(t.remote.call_count,2)
+        self.assertEqual(calls[-2:],[('reverse','--remove','tcp:40002'),
+                                    ('raw','reverse:killforward:tcp:localhost:40002')])
+        self.assertEqual(len(calls),4);self.assertEqual(t.remote.call_count,2)
         for call in t.remote.call_args_list:
             self.assertIn('ip link set dev lo up',call.args[0])
             self.assertNotIn('AF_INET6',call.args[0]);self.assertNotIn('usb0',call.args[0])
@@ -139,8 +143,9 @@ class AdbTests(unittest.TestCase):
             with patch.object(native_adb.http.server,'ThreadingHTTPServer',return_value=server),patch.object(native_adb.threading,'Thread'):
                 with self.assertRaises(RuntimeError):
                     with t.http_server(object):raise RuntimeError('transfer cancelled')
-            removals=[c.args for c in t.adb.call_args_list if c.args[0]=='reverse']
-            self.assertEqual(removals,[('reverse','--remove','tcp:40001')] if remove else [])
+            removals=[c.args for c in t.adb.call_args_list if c.args[0]=='reverse' or 'killforward:' in c.args[1]]
+            self.assertEqual(removals,[('reverse','--remove','tcp:40001'),
+                                       ('raw','reverse:killforward:tcp:localhost:40001')] if remove else [])
             self.assertEqual(t.remote.call_count,1);server.server_close.assert_called_once()
     def test_raw_cli_cannot_consume_worker_input(self):
         from liuqin_gui import native_adb

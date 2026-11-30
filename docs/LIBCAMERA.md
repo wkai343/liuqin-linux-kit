@@ -4,6 +4,8 @@
 对比度对焦及前后摄硬件 ISP。输入与 spec 摘要在 [source.json](../build/libcamera/source.json)。保留 Fedora 的补丁、
 构建选项、拆包和 IPA 签名步骤。当前发行号见上述配方。
 
+Arch Linux ARM 的本地 libcamera 包从同一源码归档应用板级补丁，提供 simple 管线、签名 IPA、`cam` 和 GStreamer 插件。配套的 PipeWire 后端安装在 `/usr/lib/spa-0.2/libcamera`。可用 `cam -l` 核对两个传感器，再在 Kamoso 中分别检查预览、后摄对焦和录制。[Arch libcamera 配方](../build/arch-packages/libcamera/PKGBUILD)
+
 ## 行为
 
 - IMX596 使用 Sony 的 `1024 / (1024 - code)` 模拟增益换算。

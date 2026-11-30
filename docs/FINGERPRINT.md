@@ -4,13 +4,15 @@
 
 ## 当前支持
 
-Fedora / Plasma 配方已集成 FPC1264 专用识别栈，可通过 KDE 设置录入指纹并用于锁屏验证。
+Fedora 和 Arch Linux ARM 的 Plasma 配方都构建 FPC1264 专用识别栈，可通过 KDE 设置录入指纹并用于锁屏验证。
 
 新构建的发行包按 fprintd 已授权的目标账号录入。不同账号使用独立的 Linux 凭据、Gatekeeper handle 和模板目录。升级指纹组件后生效。
 
 录入和删除仍由 fprintd/Polkit 授权，软件拒绝 root、重复 UID 的歧义账号和已有凭据绑定冲突。
 
 当前源码构建的多指组件支持每账号录入多枚指纹，并在锁屏时识别任意已录手指。按已核对的厂商枚举接口，支持最多五枚，可选择左右手任意手指。需要整套匹配的驱动、客户端和助手，不能只改配置开放多指。
+
+Arch 使用发行版 fprintd 客户端和 KDE 锁屏 PAM 配置。可用 `fprintd-enroll`、`fprintd-verify` 和一次锁屏解锁分别验证录入、匹配和桌面入口。
 
 Fedora 45 / Linux 7.3.3 在 SELinux Enforcing 下已验证两枚录入、未录手指拒绝、分别解锁 Plasma，以及 fprintd 服务重启后的解锁。五枚录满、多账号切换及系统重启后的多指专项仍需补齐。
 
@@ -47,7 +49,7 @@ RPM 装配及内核配套要求见 [构建指南](BUILD.md)。
 
 ## 固件来源
 
-默认 Fedora 构建从 `rom_images/NON-HLOS.bin` 提取十个指纹 trusted application 文件，
+两个发行版的默认构建均从 `rom_images/NON-HLOS.bin` 提取十个指纹 trusted application 文件，
 先核对完整原厂镜像及每个文件的固定 SHA256，再写入最终 rootfs 的
 `/usr/local/lib/liuqin-fpc-oem/firmware/`，文件为 root 所有、0600。
 首次启动直接使用这份已验证缓存，不依赖平板 `modem_a` 中固件的签名版本。

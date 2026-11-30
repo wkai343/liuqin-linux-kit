@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Stage the Fedora ARM64 Python used by the initramfs charging services."""
+"""Stage the target ARM64 Python used by the initramfs charging services."""
 import argparse
 import filecmp
 import json
@@ -29,13 +29,14 @@ print(json.dumps(sorted({p.name for mod in sys.modules.copy().values()
 """
 
 
-def collect(root, output, chroot):
+def collect(root, output, chroot, *, distribution='fedora'):
     from elftools.elf.elffile import ELFFile
 
     python = rooted(root, 'usr/bin/python3')
     if not re.fullmatch(r'python3\.\d+', python.name):
-        raise ValueError('missing versioned Fedora interpreter')
-    std = rooted(root, 'usr/lib64/' + python.name)
+        raise ValueError('missing versioned ARM64 interpreter')
+    libdir = 'usr/lib' if distribution == 'archlinuxarm' else 'usr/lib64'
+    std = rooted(root, libdir + '/' + python.name)
     files = {}
     elf_sources = set()
     pending = {'usr/bin/python3': python}
@@ -49,7 +50,7 @@ def collect(root, output, chroot):
         rel = file.relative_to(std)
         if {'site-packages', '__pycache__', 'test', 'tests'} & set(rel.parts):
             continue
-        dest = 'usr/lib64/' + python.name + '/' + rel.as_posix()
+        dest = libdir + '/' + python.name + '/' + rel.as_posix()
         if file.suffix == '.py' or rel.as_posix() == 'LICENSE.txt':
             files[dest] = rooted(root, dest)
         elif rel.parts[0] == 'lib-dynload' and file.name in extensions:
@@ -70,20 +71,28 @@ def collect(root, output, chroot):
             for seg in elf.iter_segments():
                 if seg.header.p_type == 'PT_INTERP':
                     interp = seg.get_interp_name()
-                    if interp != '/lib/ld-linux-aarch64.so.1':
+                    if interp not in ('/lib/ld-linux-aarch64.so.1', '/usr/lib/ld-linux-aarch64.so.1'):
                         raise ValueError('unexpected charger ELF interpreter: ' + interp)
                     pending[interp.lstrip('/')] = rooted(root, interp)
                 if seg.header.p_type == 'PT_DYNAMIC':
                     for tag in seg.iter_tags('DT_NEEDED'):
                         if not re.fullmatch(r'[\w.+-]+\.so(?:\.[\w.+-]+)?', tag.needed):
                             raise ValueError('invalid charger ELF dependency')
-                        dep = ('lib/' if tag.needed == 'ld-linux-aarch64.so.1' else 'usr/lib64/') + tag.needed
+                        dep = ('lib/' if tag.needed == 'ld-linux-aarch64.so.1' else libdir + '/') + tag.needed
                         pending[dep] = rooted(root, dep)
         files[name] = source
 
-    licenses = chroot(root, ['/usr/bin/rpm', '-qf', '--licensefiles', *sorted(elf_sources)],
-                      text=True, capture_output=True)
-    for path in licenses.stdout.splitlines():
+    if distribution == 'archlinuxarm':
+        packages = chroot(root, ['pacman', '-Qqo', *sorted(elf_sources)], text=True, capture_output=True)
+        inventory = chroot(root, ['pacman', '-Qql', *sorted(set(packages.stdout.splitlines()))],
+                           text=True, capture_output=True)
+        licenses = [p for p in inventory.stdout.splitlines() if p.startswith('/usr/share/licenses/')]
+        licenses.extend('/' + p.relative_to(root).as_posix()
+                        for p in (root/'usr/share/licenses/spdx').rglob('*') if p.is_file())
+    else:
+        licenses = chroot(root, ['/usr/bin/rpm', '-qf', '--licensefiles', *sorted(elf_sources)],
+                          text=True, capture_output=True).stdout.splitlines()
+    for path in licenses:
         if path.startswith('/usr/'):
             name = path.lstrip('/')
             source = rooted(root, name)
@@ -129,7 +138,7 @@ def stage(runtime, staging):
     with python.open('rb') as stream:
         header = stream.read(20)
     if header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != 183:
-        raise ValueError('expected the Fedora ARM64 charger runtime')
+        raise ValueError('expected an ARM64 charger runtime')
     for file in sorted(runtime.rglob('*')):
         if file.is_symlink():
             raise ValueError('charger runtime must contain materialized files')

@@ -263,7 +263,9 @@ def partition_arguments(plan):
     validate_names(plan['source']['inventory'])
     args=['--set-alignment=1']
     for p in plan['partitions']:
+        # New GPT entries already have zero attributes. The Rec build of
+        # sgdisk rejects an explicit zero mask and discards the entire edit.
         args += [f"--new={p['number']}:{p['first_sector']}:{p['last_sector']}",
             f"--typecode={p['number']}:8300",f"--partition-guid={p['number']}:{p['partuuid']}",
-            f"--attributes={p['number']}:=:0000000000000000",f"--change-name={p['number']}:{p['name']}"]
+            f"--change-name={p['number']}:{p['name']}"]
     return args

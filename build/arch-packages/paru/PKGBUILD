@@ -1,0 +1,20 @@
+pkgname=paru
+pkgver=2.2.1
+pkgrel=1
+arch=(aarch64)
+pkgdesc='AUR helper for pacman'
+url=https://github.com/Morganamilo/paru
+license=(GPL-3.0-or-later)
+depends=(pacman libalpm.so git openssl)
+backup=(etc/paru.conf)
+package() {
+  tar -xf "$startdir/input/paru.tar.zst"
+  install -Dm755 paru "$pkgdir/usr/bin/paru"
+  install -Dm644 paru.conf "$pkgdir/etc/paru.conf"
+  install -Dm644 man/paru.8 "$pkgdir/usr/share/man/man8/paru.8"
+  install -Dm644 man/paru.conf.5 "$pkgdir/usr/share/man/man5/paru.conf.5"
+  install -Dm644 completions/bash "$pkgdir/usr/share/bash-completion/completions/paru"
+  install -Dm644 completions/zsh "$pkgdir/usr/share/zsh/site-functions/_paru"
+  install -Dm644 completions/fish "$pkgdir/usr/share/fish/vendor_completions.d/paru.fish"
+  cp -a --no-preserve=ownership locale "$pkgdir/usr/share/"
+}

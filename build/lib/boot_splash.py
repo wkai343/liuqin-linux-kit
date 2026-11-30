@@ -146,8 +146,13 @@ def stage(runtime,modules,contract,staging,kernel_config=None,cc=None):
             raise ValueError('firmware splash requires builtin simplefb')
         if not cc or not shutil.which(str(cc)):
             raise ValueError('firmware splash requires the ARM64 compiler')
-        required=set(theme_files())|{'usr/lib64/plymouth/script.so',
-                                    'usr/lib64/plymouth/renderers/frame-buffer.so','usr/bin/fc-match'}
+        libdirs = [directory for directory in ('lib', 'lib64')
+                   if f'usr/{directory}/plymouth/renderers/drm.so' in records]
+        if len(libdirs) != 1:
+            raise ValueError('firmware splash requires one native Plymouth plugin directory')
+        libdir = libdirs[0]
+        plugins = f'usr/{libdir}/plymouth'
+        required=set(theme_files())|{plugins+'/script.so', plugins+'/renderers/frame-buffer.so','usr/bin/fc-match'}
         if not required.issubset(records):
             raise ValueError('firmware splash runtime is incomplete')
         source=PROJECT/'device/boot/splash'
@@ -157,7 +162,8 @@ def stage(runtime,modules,contract,staging,kernel_config=None,cc=None):
                               ('logo-orientation.c','liuqin-logo-orientation')]:
             with tempfile.TemporaryDirectory(prefix='.splash-helper-',dir=staging.parent) as tmp:
                 binary=Path(tmp)/name
-                subprocess.run([str(cc),'-static','-Os','-Wall','-Wextra','-Werror',
+                flags = [f'-DPLYMOUTH_LIBDIR="{libdir}"'] if filename == 'framebuffer-renderer.c' else []
+                subprocess.run([str(cc),*flags,'-static','-Os','-Wall','-Wextra','-Werror',
                                 str(source/filename),'-o',str(binary)],check=True)
                 content=binary.read_bytes()
             if content[:6]!=b'\x7fELF\x02\x01' or int.from_bytes(content[18:20],'little')!=183:
@@ -165,12 +171,12 @@ def stage(runtime,modules,contract,staging,kernel_config=None,cc=None):
             path='usr/libexec/'+name
             put(staging,path,content,0o755)
             checks.append(hashlib.sha256(content).hexdigest()+'  '+path)
-        renderer=staging/'usr/lib64/plymouth/renderers/frame-buffer.so'
+        renderer=staging/plugins/'renderers/frame-buffer.so'
         path='usr/lib/liuqin-firmware-renderers/frame-buffer.so'
         put(staging,path,renderer.read_bytes(),renderer.stat().st_mode&0o777)
         checks.append(hashlib.sha256(renderer.read_bytes()).hexdigest()+'  '+path)
-        # Both Fedora lookup paths exist inside the child-only renderer view.
-        (staging/'lib64/plymouth/renderers').mkdir(parents=True,exist_ok=True)
+        # Both usrmerge lookup paths exist inside the child-only renderer view.
+        (staging/libdir/'plymouth/renderers').mkdir(parents=True,exist_ok=True)
         put(staging,'etc/liuqin-fb-check.sha256',('\n'.join(checks)+'\n').encode(),0o644)
         put(staging,'usr/libexec/liuqin-firmware-splash',(source/'firmware-stage.sh').read_bytes(),0o755)
         (staging/'etc/plymouth/plymouthd.conf').write_text(

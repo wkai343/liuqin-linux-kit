@@ -6,7 +6,6 @@ import json
 import os
 import re
 import signal
-import time
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,9 +15,10 @@ PROJECT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(PROJECT/'build/lib'))
 from source_build import mounted_root, sha, arm64_execution
 from fedora_oci import extract as extract_oci
-from device_overlay import SENSOR_CLAIM_RULE, display_defaults, stage_sensor_policy
+from device_overlay import SENSOR_CLAIM_RULE, stage_sensor_policy
+from rootfs_common import chroot, configure_input, configure_login_output, stop_flatpak_agents
 from shell_defaults import check_skeleton, ensure as ensure_shell_defaults
-from splash_assets import install_themes
+from splash_assets import configure_splash, install_themes
 import fedora_libcamera
 import fedora_pipewire_libcamera
 import fedora_kamoso
@@ -35,11 +35,13 @@ DEVICE_PACKAGES=['btrfs-progs','NetworkManager','NetworkManager-wifi','wpa_suppl
                  'libqmi','libgudev','iio-sensor-proxy','pipewire','pipewire-pulseaudio',
                  'pipewire-alsa','wireplumber','alsa-ucm','alsa-utils','libcanberra',
                  'python3-gobject-base','python3-dbus','selinux-policy-targeted','policycoreutils']
-# Fedora keeps KWin's upstream licenses in -doc; retain it explicitly.
-PLASMA_PACKAGES=['plasma-desktop','plasma-workspace','kwin','kwin-doc','plasma-login-manager','plasma-nm',
-                 'plasma-pa','polkit-kde','powerdevil','kscreen','bluedevil','xdg-desktop-portal-kde',
+# Existing custom recipes without the Fedora KDE group use the individual desktop packages.
+PLASMA_CORE_PACKAGES=['plasma-desktop','plasma-workspace','kwin','plasma-login-manager','plasma-nm',
+                      'plasma-pa','polkit-kde','kscreen','bluedevil','konsole','dolphin']
+# Fedora keeps KWin's upstream licenses in -doc. Keep the tablet's runtime explicit as well.
+PLASMA_PACKAGES=['kwin-doc','powerdevil','xdg-desktop-portal-kde',
                  'ksystemstats','plasma-keyboard','qt6-qtvirtualkeyboard','qt6-qtwayland','mesa-dri-drivers',
-                 'mesa-vulkan-drivers','konsole','dolphin','qt6-qtlocation','qt6-qtpositioning',
+                 'mesa-vulkan-drivers','qt6-qtlocation','qt6-qtpositioning',
                  'kf6-kirigami','kf6-kirigami-addons','kf6-kitemmodels','kf6-kcmutils','kf6-ksvg',
                  'zram-generator','zram-generator-defaults','ocean-sound-theme','sound-theme-freedesktop']
 FIRST_BOOT_PACKAGES=['plasma-setup','shadow-utils']
@@ -94,38 +96,7 @@ def clean_ssh_identity(root):
 
 
 def configure_flatpak(root):
-    if not (root/'usr/bin/flatpak').is_file():return
-    try:
-        chroot(root,['flatpak','--system','remote-add','--if-not-exists','--from',
-                     'flathub','https://dl.flathub.org/repo/flathub.flatpakrepo'],timeout=120)
-    finally:stop_flatpak_agents(root)
-
-
-def stop_flatpak_agents(root):
-    # OSTree's temporary GPG import may leave agents holding /dev/null open.
-    # Inspect the target's freshly mounted proc, never the host /proc view.
-    proc=root/'proc'
-    if not proc.is_dir():return
-    stopped=[]
-    for process in proc.iterdir():
-        if not process.name.isdecimal():continue
-        try:
-            args=(process/'cmdline').read_bytes().split(b'\0')
-            if not any(Path(os.fsdecode(arg)).name=='gpg-agent' for arg in args if arg):continue
-            index=args.index(b'--homedir')
-            if not args[index+1].startswith(b'/tmp/ostree-gpg-'):continue
-            if os.getpid()!=1:raise RuntimeError('Flatpak 密钥导入清理需要独立 PID 命名空间。')
-            os.kill(int(process.name),signal.SIGTERM);stopped.append(process)
-        except (FileNotFoundError,ProcessLookupError,ValueError,IndexError):continue
-    deadline=time.monotonic()+5
-    for process in stopped:
-        while process.exists():
-            try:
-                state=next(line for line in (process/'status').read_text().splitlines() if line.startswith('State:'))
-                if state.split()[1]=='Z':break
-            except FileNotFoundError:break
-            if time.monotonic()>deadline:raise RuntimeError('Flatpak 临时签名进程未退出。')
-            time.sleep(0.05)
+    common.configure_flatpak(root, chroot)
 
 
 def configure_firefox_languages(root):
@@ -156,64 +127,13 @@ def compile_snapshot_schema(root):
         chroot(root, ['glib-compile-schemas', '/usr/share/glib-2.0/schemas'])
 
 
-def configure_login_output(root):
-    panel, curve = display_defaults(root)
-    degrees = panel['keyboard_rotation_degrees']
-    output = dict(connectorName=panel['internal_connector'],
-                  transform=f'Rotated{degrees}' if degrees else 'Normal',
-                  autoRotation='InTabletMode', scale=panel['scale'])
-    defaults = [dict(name='outputs', data=[output]), dict(name='setups', data=[])]
-    common.write_config(root,'usr/share/liuqin/plasma-login/kwinoutputconfig.json',
-                        json.dumps(defaults,indent=2)+'\n')
-    # Only the setup and desktop sessions receive the learned-brightness seed.
-    output.update(automaticBrightness=True, autoBrightnessCurve=[[lux, value / 255] for lux, value in curve])
-    common.write_config(root,'etc/xdg/kwinoutputconfig.json',json.dumps(defaults,indent=2)+'\n')
-    common.write_config(root,'usr/lib/systemd/user/plasma-login-kwin_wayland.service.d/10-liuqin-display.conf',
-        '[Service]\nEnvironment="XDG_CONFIG_DIRS=/usr/share/liuqin/plasma-login:%h/.config/kdedefaults:/etc/xdg"\n')
-
-
-def configure_input(root):
-    common.write_config(root,'etc/xdg/kwinrc',
-        '[Wayland]\nInputMethod=/usr/share/applications/org.kde.plasma.keyboard.desktop\nVirtualKeyboardEnabled=true\n')
-    if not (root/'usr/bin/fcitx5').is_file():return
-    common.write_config(root,'etc/xdg/fcitx5/profile',
-        '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n'
-        '[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n'
-        '[Groups/0/Items/1]\nName=pinyin\nLayout=\n[GroupOrder]\n0=Default\n')
-    env=(PROJECT/'build/rootfs/fedora-input-env.sh').read_text()
-    common.write_config(root,'etc/xdg/plasma-workspace/env/90-liuqin-fcitx5.sh',env)
-    (root/'etc/xdg/plasma-workspace/env/90-liuqin-fcitx5.sh').chmod(0o755)
-    common.write_config(root,'etc/profile.d/90-liuqin-fcitx5.sh',env)
-    # Native Wayland Fcitx must be started by KWin when selected, rather than
-    # racing the touch keyboard for the compositor's input-method socket.
-    common.write_config(root,'usr/libexec/liuqin-fcitx5-autostart',
-        '#!/bin/sh\n[ "${XDG_SESSION_TYPE:-}" = x11 ] || exit 0\nexec /usr/bin/fcitx5\n')
-    (root/'usr/libexec/liuqin-fcitx5-autostart').chmod(0o755)
-    common.write_config(root,'etc/xdg/autostart/org.fcitx.Fcitx5.desktop',
-        '[Desktop Entry]\nType=Application\nName=Fcitx 5 (X11)\n'
-        'Exec=/usr/libexec/liuqin-fcitx5-autostart\nTryExec=fcitx5\nNoDisplay=true\nOnlyShowIn=KDE;\n')
-    # GTK's Wayland backend prefers its native text-input module; these
-    # template settings select Fcitx for legacy GTK applications on X11.
-    common.write_config(root,'etc/skel/.gtkrc-2.0','gtk-im-module="fcitx"\n')
-    common.write_config(root,'etc/skel/.config/gtk-3.0/settings.ini','[Settings]\ngtk-im-module=fcitx\n')
-    common.write_config(root,'etc/skel/.config/gtk-4.0/settings.ini','[Settings]\ngtk-im-module=fcitx\n')
-
-
-def chroot(root, command, **kwargs):
-    env=dict(os.environ,PATH='/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL='C.UTF-8')
-    variables=['PATH=/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL=C.UTF-8','HOME=/root']
-    for name in ('http_proxy','https_proxy','no_proxy','HTTP_PROXY','HTTPS_PROXY','NO_PROXY'):
-        if os.environ.get(name):variables.append(name+'='+os.environ[name])
-    return subprocess.run([shutil.which('chroot'),str(root),'/usr/bin/env','-i',
-        *variables,*command],env=env,check=True,**kwargs)
-
-
 def dnf(root, *args, weak_deps=False, weak_excludes=()):
     # Keep build downloads off slow automatically selected mirrors. These
     # command-line overrides never replace the installed system's repo files
     # or disable the repositories' package signature checks.
+    metadata = 'comps' if any(arg.startswith('@') for arg in args) else ''
     options=['--setopt=install_weak_deps='+str(weak_deps),
-             '--setopt=localpkg_gpgcheck=False','--setopt=optional_metadata_types=',
+             '--setopt=localpkg_gpgcheck=False','--setopt=optional_metadata_types='+metadata,
              '--setopt=zchunk=False',
              '--setopt=fedora.metalink=','--setopt=fedora.mirrorlist=',
              '--setopt=fedora.baseurl=https://dl.fedoraproject.org/pub/fedora/linux/releases/$releasever/Everything/$basearch/os/',
@@ -256,7 +176,9 @@ def install_kernel_packages(root, packages):
 
 
 def install_desktop_packages(root, data, local_packages=()):
-    desktop_dnf(root,data,'install',*DEVICE_PACKAGES,*PLASMA_PACKAGES,*data.get('packages',[]),
+    packages = data.get('packages', [])
+    core = [] if '@kde-desktop' in packages else PLASMA_CORE_PACKAGES
+    desktop_dnf(root,data,'install',*DEVICE_PACKAGES,*core,*PLASMA_PACKAGES,*packages,
         *(FIRST_BOOT_PACKAGES if data['first_boot_setup'] else []),
         *(['dnf5-plugins'] if fedora_ffmpeg.selected(data) or fedora_libcamera.selected(data) or 'kamoso' in data.get('packages', []) else []),*local_packages)
     desktop_dnf(root,data,'install','--allowerasing','fedora-release-kde','fedora-release-identity-kde')
@@ -306,43 +228,6 @@ def check_desktop_runtime(root, *, first_boot_setup=False):
             raise ValueError('桌面相机缺少 GStreamer PipeWire 组件 ' + ', '.join(sorted(missing)))
 
 
-def boot_splash_files():
-    files={
-        'etc/plymouth/plymouthd.conf':'[Daemon]\nTheme=spinner\nShowDelay=0\nDeviceTimeout=5\n',
-        'usr/libexec/liuqin-plymouth-guard':
-            (PROJECT/'device/boot/splash/plymouth-guard.py').read_text(),
-        # The initramfs may already own the display. Bound every root-stage
-        # client, including read-write, which otherwise blocks sysinit forever.
-        'etc/systemd/system/plymouth-start.service.d/10-liuqin.conf':
-            '[Service]\nExecStart=\n'
-            'ExecStart=/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard start\n'
-            'ExecStartPost=\n'
-            'ExecStartPost=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard show\n'
-            'TimeoutStartSec=20\n',
-        'etc/systemd/system/plymouth-read-write.service.d/10-liuqin.conf':
-            '[Unit]\nAfter=plymouth-start.service\n'
-            '[Service]\nExecStart=\n'
-            'ExecStart=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard read-write\n'
-            'TimeoutStartSec=10\n',
-        'etc/systemd/system/plymouth-quit.service.d/10-liuqin.conf':
-            '[Service]\nExecStart=\n'
-            'ExecStart=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard quit\n'
-            'TimeoutStartSec=8\n',
-        'etc/systemd/system/plymouth-quit-wait.service.d/10-liuqin.conf':
-            '[Service]\nExecStart=\n'
-            'ExecStart=-/usr/bin/python3 /usr/libexec/liuqin-plymouth-guard wait\n'
-            'TimeoutStartSec=8\n',
-    }
-    for name,mode in (('poweroff','shutdown'),('halt','shutdown'),('reboot','reboot')):
-        files['etc/systemd/system/plymouth-'+name+'.service.d/30-liuqin-orientation.conf']=(
-            '[Service]\nEnvironment="LIUQIN_PLYMOUTH_CMDLINE=rhgb quiet"\n'
-            'EnvironmentFile=-/run/liuqin-splash-orientation/plymouth.env\n'
-            'ExecStartPre=-/usr/bin/python3 /usr/libexec/liuqin-splash-orientation prepare\n'
-            'ExecStart=\nExecStart=/usr/bin/plymouthd --mode='+mode+' --attach-to-session '
-            '--kernel-command-line=${LIUQIN_PLYMOUTH_CMDLINE}\n')
-    return files
-
-
 def configure(root, data, output):
     check_skeleton(root/'etc/skel')
     configure_flatpak(root)
@@ -387,12 +272,7 @@ def configure(root, data, output):
     link('graphical.target.wants/plasmalogin.service','/usr/lib/systemd/system/plasmalogin.service')
     link('default.target','/usr/lib/systemd/system/graphical.target')
     if 'plymouth' in data.get('packages',[]):
-        install_themes(root)
-        for name,content in boot_splash_files().items():common.write_config(root,name,content)
-        link('graphical.target.wants/liuqin-splash-orientation.service',
-             '../liuqin-splash-orientation.service')
-        for target,name in (('sysinit','start'),('multi-user','quit'),('multi-user','quit-wait')):
-            link(target+'.target.wants/plymouth-'+name+'.service','/usr/lib/systemd/system/plymouth-'+name+'.service')
+        configure_splash(root)
     for name in ('NetworkManager','bluetooth','chronyd','systemd-resolved'):
         link('multi-user.target.wants/'+name+'.service','/usr/lib/systemd/system/'+name+'.service')
     if (root/'usr/lib/systemd/system/sshd.service').is_file():
@@ -402,9 +282,7 @@ def configure(root, data, output):
     common.write_config(root,'etc/systemd/logind.conf.d/90-liuqin.conf','[Login]\nHandlePowerKey=suspend\n')
     chroot(root,['systemd-sysusers'])
     if data['first_boot_setup']:
-        regular=[line.split(':')[0] for line in (root/'etc/passwd').read_text().splitlines()
-                 if 1000<=int(line.split(':')[2])<=60000]
-        if regular or (root/'etc/plasma-setup-done').exists():raise ValueError('首次初始化镜像已有普通账号或完成标记。')
+        common.require_fresh_setup(root)
         common.write_config(root,'etc/xdg/plasmasetuprc','[Accounts]\nUserGroups=wheel\n')
         chroot(root,['usermod','--lock','root']);chroot(root,['useradd','-D','-s','/bin/bash'])
         link('multi-user.target.wants/plasma-setup.service','/usr/lib/systemd/system/plasma-setup.service')

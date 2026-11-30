@@ -108,7 +108,7 @@ class FedoraFlow(Flow):
             folio=tree_identity(PROJECT/'device/folio-firmware'),
             sensor_claim=sha(PROJECT/'device/sensors-overlay/etc/polkit-1/rules.d/49-liuqin-sensorproxy.rules'),
             firmware=tree_identity(PROJECT/'device/firmware'),speakers=tree_identity(board/'speaker-firmware'),
-            speaker_builder=sha(PROJECT/'build/lib/speaker_firmware.py'),
+            speaker_builder=sha(PROJECT/'build/lib/speaker_firmware.py'),payload_builder=sha(PROJECT/'build/lib/device_payload.py'),
             board_overlay=tree_identity(PROJECT/'device/board-overlay'),
             device_config=tree_identity(PROJECT/'device/rootfs-overlay'),
             overlay_builder=sha(PROJECT/'build/lib/device_overlay.py'),busybox=sha(tools['BUSYBOX']),version=self.version,

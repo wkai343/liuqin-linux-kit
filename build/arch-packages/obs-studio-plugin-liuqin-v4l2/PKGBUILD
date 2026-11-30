@@ -1,0 +1,31 @@
+pkgname=obs-studio-plugin-liuqin-v4l2
+pkgver=0.1.0
+pkgrel=2
+arch=(aarch64)
+pkgdesc='Qualcomm Iris H.264 and HEVC encoders for OBS'
+license=(GPL-2.0-or-later)
+depends=(ffmpeg libavcodec.so libavutil.so)
+optdepends=('obs-studio: native OBS host for the Iris recording encoders')
+makedepends=(cmake ninja extra-cmake-modules simde uthash jansson libdrm libglvnd
+             libx11 libxcb libxkbcommon libpulse wayland util-linux-libs zlib)
+_obsver=33.0.3
+prepare() {
+  tar -xf "$startdir/input/obs.tar.gz"
+}
+build() {
+  # Stage only the upstream libobs SDK for the module and its packet tests.
+  cmake -S "obs-studio-$_obsver" -B libobs-build -G Ninja \
+    -DCMAKE_INSTALL_PREFIX="$srcdir/sdk" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
+    -DOBS_VERSION_OVERRIDE="$_obsver" -DENABLE_FRONTEND=OFF -DENABLE_CORE_MODULES=OFF \
+    -DENABLE_SCRIPTING=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF
+  cmake --build libobs-build --target libobs --parallel "$LIUQIN_JOBS"
+  cmake --install libobs-build/libobs
+  export PKG_CONFIG_PATH="$srcdir/sdk/lib/pkgconfig"
+  cmake -S "$startdir/input/obs-v4l2" -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr \
+    -DOBS_INSTALL_SYSTEM=ON -DOBS_SYSTEM_LIBDIR=lib -DBUILD_TESTING=ON
+  cmake --build build --parallel "$LIUQIN_JOBS"
+  ctest --test-dir build --output-on-failure
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

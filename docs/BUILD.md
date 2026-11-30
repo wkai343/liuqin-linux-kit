@@ -36,7 +36,7 @@ devbox run fetch-rom -- --archive /path/to/liuqin-fastboot-rom.tgz
 
 也可将 `rom_images` 指向已解压的同版 `images` 目录。来源与完整包校验值见 [stock-rom-source.json](../build/data/stock-rom-source.json)，单份镜像校验值见 [liuqin-rom-images.json](../shared/liuqin-rom-images.json)；Recovery ZIP 或其他版本不能替代这些构建输入。下载包保存在 `inputs/downloads/stock-rom/`，损坏缓存会保留并停止。
 
-原厂资料提供硬件适配资源，操作系统来自官方 Fedora；本机地址和校准数据在安装时导入。构建不连接平板，也不执行 ROM 刷机脚本。
+原厂资料提供硬件适配资源，操作系统来自所选发行版的官方基础归档；本机地址和校准数据在安装时导入。构建不连接平板，也不执行 ROM 刷机脚本。
 
 ### 构建与交付
 
@@ -63,14 +63,14 @@ devbox run build -- --export-dir out/releases/my-fedora-build
 | `devbox run build -- --target kernel` | 编译 Image 与 DTB |
 | `devbox run build -- --target modules` | 构建同版内核模块 |
 | `devbox run build -- --target boot` | 构建引导镜像，不装配桌面 |
-| `devbox run build -- --target packages` | 构建 Fedora 内核升级 RPM，见[软件包清单](KERNEL-UPDATES.md#构建升级包) |
-| `devbox run build -- --target libcamera` | 单独构建前后摄硬件 ISP 控制与后摄对焦的配套 RPM，无需内核或原厂 ROM |
-| `devbox run build -- --target obs-v4l2` | 单独构建 OBS V4L2 插件 RPM，自动补齐 FFmpeg，无需内核或原厂 ROM |
+| `devbox run build -- --target packages` | 按所选发行版生成内核升级包，见[软件包清单](KERNEL-UPDATES.md#构建升级包) |
+| `devbox run build -- --target libcamera` | 单独构建前后摄硬件 ISP 控制与后摄对焦的配套软件包，无需内核或原厂 ROM |
+| `devbox run build -- --target obs-v4l2` | 单独构建 OBS V4L2 插件和配套 FFmpeg，无需内核或原厂 ROM |
 | `devbox run build -- --target kernel --configure-only` | 生成最终 `.config`，不编译 |
 | `devbox run build -- --refresh` | 重新装配系统软件阶段，保留旧缓存 |
 | `devbox run help` / `devbox run test` | 查看入口说明 / 运行离线检查 |
 
-默认 Fedora Plasma 配方会同时构建 Kamoso 和 `liuqin-pipewire-libcamera`。后者使用镜像配套的
+两个默认 Plasma 配方都构建 Kamoso 和 `liuqin-pipewire-libcamera`。后者使用镜像配套的
 libcamera 开发包编译，提供 Kamoso 后摄闪光拍照需要的 4080×3060 首选尺寸。
 见[拍照尺寸与验证方法](LIBCAMERA.md#默认拍照尺寸)。
 
@@ -80,7 +80,7 @@ libcamera 开发包编译，提供 Kamoso 后摄闪光拍照需要的 4080×3060
 uv run --project installer installer/install-gui.py --bundle out/releases/my-fedora-build
 ```
 
-Rec 准备、备份与写入范围见[安装助手](INSTALLER-GUI.md)和[安装指南](FLASHING.md)。日常软件更新用 DNF，内核更新用[配套升级包](KERNEL-UPDATES.md)；系统内自动写 boot 默认停用。
+Rec 准备、备份与写入范围见[安装助手](INSTALLER-GUI.md)和[安装指南](FLASHING.md)。Fedora 日常软件更新用 DNF，内核更新用[配套升级包](KERNEL-UPDATES.md)；系统内自动写 boot 默认停用。
 
 ### 已安装系统的临时启动
 
@@ -120,7 +120,7 @@ PY
 | `kernel_source_lock` | 可选，默认 `build/kernel/source.json`；锁定目标内核，与 Rec 来源分开维护 |
 | `kernel_fragments` | 自定义配置片段，在项目板级配置之后应用 |
 | `kernel_localversion` | 内核版本后缀；修改源码或配置后更换，避免同名内核对应不同模块 |
-| `rootfs_config` | `build/rootfs/fedora-plasma.json`，或基于它定制的 Fedora Plasma 配方 |
+| `rootfs_config` | 默认 `build/rootfs/fedora-plasma.json`，也可选 `build/rootfs/archlinuxarm-plasma.json` 或相应的自定义配方 |
 | `usb_manufacturer`、`usb_product` | 目标引导 USB 救援模式的显示名称，默认 `Xiaomi`、`Pad 6 Pro` |
 | `rom_images` | 指定版本原厂 ROM 的 `images` 目录 |
 | `package_version` | 内核升级包版本，每次发布提高 |
@@ -132,8 +132,43 @@ PY
 | 配方 | 软件包与首次设置 | 登录与管理员组 |
 | --- | --- | --- |
 | Fedora 45 Plasma | DNF/RPM、官方 Plasma Setup | Plasma Login、`wheel` |
+| Arch Linux ARM Plasma | pacman、从 KDE 源码构建的 Plasma Setup | Plasma Login、`wheel` |
 
-当前只提供 Fedora Plasma 桌面配方，ARM64 用户态组件也在 Fedora 环境构建。Rec 的 Python、BusyBox、分区及文件系统工具由独立的 [Buildroot + musl 配方](../build/runtime/README.md) 从源码构建。Fedora initramfs 和板级包的静态 BusyBox 也由[固定上游源码](../build/busybox/README.md)交叉编译；指纹库直接取上游归档，版本和 SHA256 保持不变。rootfs 须提供 systemd、设备服务、`fastrpc` 账号/组及同版内核模块和元数据。新增发行版需固定官方 ARM64 基础系统，并适配包管理、账号、服务和登录流程；板级与桌面文件边界见 [overlay](STRUCTURE.md#板级与桌面-overlay)。
+#### 构建 Arch Linux ARM
+
+在已有构建配置中将 `rootfs_config` 设为 `build/rootfs/archlinuxarm-plasma.json`，或另建配置同时保留 Fedora。例如，在已运行 `devbox run init` 的仓库根目录执行：
+
+```sh
+mkdir -p out/configs
+python3 - <<'PYCONFIG'
+import json
+from pathlib import Path
+config = json.loads(Path('build.json').read_text())
+config['rootfs_config'] = 'build/rootfs/archlinuxarm-plasma.json'
+Path('out/configs/archlinuxarm.json').write_text(json.dumps(config, indent=2) + '\n')
+PYCONFIG
+devbox run plan -- --config out/configs/archlinuxarm.json
+devbox run build -- --config out/configs/archlinuxarm.json --export-dir out/releases/my-archlinuxarm-build
+```
+
+[Arch 配方](../build/rootfs/archlinuxarm-plasma.json)使用[官方 Generic AArch64 系统](https://archlinuxarm.org/platforms/armv8/generic)。[来源锁](../build/rootfs/archlinuxarm-source.json)记录带日期的基础归档、SHA256 和上游发布签名指纹。pacman 从滚动仓库安装签名软件包，实际版本见桌面装配目录的 `packages.tsv`。传感器组件在独立的 Arch ARM64 环境中编译，关机充电所需的 Python 和库也取自 Arch。boot 与 rootfs 使用同一套项目内核和模块。
+Arch 内核内置 Landlock，默认 LSM 列表包含 `landlock`。启动新内核后可用 `sudo cat /sys/kernel/security/lsm` 确认。[内核 Landlock 文档](https://docs.kernel.org/userspace-api/landlock.html)
+
+默认配方使用 Arch 的 `plymouth` 软件包提供 spinner 主题和渲染器，将四个方向的主题同时装入 initramfs 和桌面系统。自定义 Arch 配方可从 `packages` 删除 `plymouth` 以关闭动画，此时内核内置内屏时钟和背光驱动。[Arch Linux ARM 的 Plymouth 软件包](https://archlinuxarm.org/packages/aarch64/plymouth)
+
+默认配置在首次开机时运行 Plasma Setup，由用户选择语言、时区和网络，创建自己的账号和密码。新账号加入 `wheel`，可以使用 `sudo`。构建器按 [PKGBUILD](../build/plasma-setup/PKGBUILD) 中的 SHA256 核对 KDE 发布源码，在独立的 Arch ARM64 环境中用 `makepkg` 编译，再用 pacman 将本地包装入桌面。打包账号只存在于编译环境中。桌面另装有供普通用户构建 AUR 包的 paru、git 和 base-devel。向导完成后，后续启动使用 Plasma Login。可在系统中运行 `pacman -Q plasma-setup` 查看安装的版本。
+
+自定义配方仍可使用 `first_boot_setup: false` 并填写 `user` 来预置账号，凭据见该次构建的 `assembled/login.txt`。两种模式均在首次启动时为本机初始化 pacman 密钥环，仓库软件用 `sudo pacman -Syu` 更新。通过同一份 Arch 配置，`--target packages` 生成 pacman 内核升级包，`--target libcamera` 生成板级相机库，`--target obs-v4l2` 生成 OBS 硬件编码插件。Arch 沿用发行版的 systemd、PAM 和 sudo。指纹锁屏使用 KDE 的 `kde-fingerprint` PAM 服务，首次录入仍由设备用户完成。
+
+[Arch 本地包配方](../build/arch-packages)复用 Fedora 方案的 FPC1264 私有识别栈、libcamera 前后摄硬件 ISP 与标定、PipeWire 摄像头格式、Kamoso 对焦和闪光灯适配，以及 OBS 的 Iris H.264/HEVC 编码插件。FFmpeg 以锁定的 Arch Linux ARM 配方为基础，叠加项目的 V4L2 补丁。本地相机库、Kamoso 和 FFmpeg 在 `pacman.conf` 的 `IgnorePkg` 中固定。升级这些包时，需要将补丁移植到新基线，一同重建其使用者，并复测画面、帧数及硬件节点。Firefox 沿用 Arch 官方包，升级后从菜单或命令行重新启动，若媒体库接口检查通过，Firefox 仍可用 Iris 硬解 VP9。[视频核验方法](VIDEO.md)
+
+Arch 默认镜像只预装 Iris 编码插件，原生 OBS 由用户另装。插件的独立构建目标使用上游 libobs 开发库及 Arch 仓库的 FFmpeg 开发文件。安装兼容的原生 OBS 33 后，进入“设置 → 输出 → 高级 → 录像 → 标准”即可选用 Iris。[插件构建配方](../build/arch-packages/obs-studio-plugin-liuqin-v4l2/PKGBUILD)
+
+默认桌面还包含中文输入法、Discover、Adreno 监测插件、Rusticl、普通款磁吸键盘固件工具和 zram。Plymouth 的关机方向服务使用 `python-dbus`。在设备上运行 `paru --version`、`fprintd-list "$USER"`、`cam -l` 和 `clinfo -l` 可分别检查软件入口、指纹设备、摄像头和 OpenCL 平台。
+
+#### 公共运行要求
+
+Rec 的 Python、BusyBox、分区及文件系统工具由独立的 [Buildroot + musl 配方](../build/runtime/README.md) 从源码构建。Fedora initramfs 和板级包的静态 BusyBox 也由[固定上游源码](../build/busybox/README.md)交叉编译；指纹库直接取上游归档，版本和 SHA256 保持不变。rootfs 须提供 systemd、设备服务、`fastrpc` 账号/组及同版内核模块和元数据。新增发行版需固定官方 ARM64 基础系统，并适配包管理、账号、服务和登录流程；板级与桌面文件边界见 [overlay](STRUCTURE.md#板级与桌面-overlay)。
 
 ### 内核与启动配置
 
@@ -143,15 +178,15 @@ PY
 
 修改源码后先提交，再更换 `kernel_localversion`。用 `--target kernel --configure-only` 检查自定义片段；zram 选项只提供内核能力，容量和算法由 rootfs 服务配置。Fedora 额外应用 `fedora.config` 启用 SELinux，并将 `ath11k` / `ath11k_pci` 编为模块；Rec 保留原有内置配置。
 
-Fedora 内核构建还会用同一套内核配置和符号表编译 [磁吸键盘维护模块](../device/folio-firmware/README.md)。`--target modules` 将 `extra/liuqin_folio_power.ko` 纳入模块归档、校验清单及 depmod 索引。`--target packages` 将它装入该内核版本的模块 RPM。
+两个发行版的内核构建都用同一套内核配置和符号表编译 [磁吸键盘维护模块](../device/folio-firmware/README.md)。`--target modules` 将 `extra/liuqin_folio_power.ko` 纳入模块归档、校验清单及 depmod 索引。`--target packages` 将它装入该内核版本的模块包。
 
-Fedora 系统镜像还会安装 `liuqin-folio-fw` RPM，包含普通款 `0x02` 键盘的刷写命令、原厂固件和自定义固件。重装后可直接离线刷写或回刷。
+两个系统镜像还会通过各自的包管理器安装 `liuqin-folio-fw`，包含普通款 `0x02` 键盘的刷写命令、原厂固件和自定义固件。重装后可直接离线刷写或回刷。
 
 ### 启动与设备适配
 
 目标引导使用 [native-bootargs.txt](../device/native-bootargs.txt) 和 [native-display.config](../build/kernel/configs/native-display.config)，四档刷新率默认配置见[显示文档](DISPLAY.md#默认配置)。原生 Rec 同样使用 Linux 7.3.6 公共源码和补丁，配置、专用补丁与构建产物独立，见 [Rec 内核配方](../build/recovery/kernel/README.md)。
 
-- **图形启动**：Fedora 启用 Plymouth 时装配独立启动运行包。运行包的 `runtime.json` 必须用布尔值 `firmware_splash` 声明是否支持固件帧缓冲交接。默认配方应用 `firmware-splash.config`，使用 `CONFIG_BACKLIGHT_KTZ8866=m`、`CONFIG_FB_SIMPLE=y`、`CONFIG_SM_DISPCC_8450=m`，由固件帧缓冲过渡到原生 DRM；未启用 Plymouth 的目标仍内置 KTZ8866。动画准备与 UFS 校验并行，在最终存储证明前等待准备结束；动画失败不跳过存储检查。
+- **图形启动**：Fedora 和 Arch Linux ARM 的默认 Plasma 配方都从各自的发行版软件包装配 Plymouth。运行包的 `runtime.json` 必须用布尔值 `firmware_splash` 声明是否支持固件帧缓冲交接。默认配方应用 `firmware-splash.config`，使用 `CONFIG_BACKLIGHT_KTZ8866=m`、`CONFIG_FB_SIMPLE=y`、`CONFIG_SM_DISPCC_8450=m`，由固件帧缓冲过渡到原生 DRM；未启用 Plymouth 的目标仍内置 KTZ8866。动画准备与 UFS 校验并行，在最终存储证明前等待准备结束；动画失败不跳过存储检查。
 - **压缩与驱动等待**：目标启用 `CONFIG_RD_ZSTD=y` 时用 Zstd，否则用 gzip；独立安装环境用 gzip。`deferred_probe_timeout=60` 允许等待根系统模块，依赖就绪即继续，不固定等待 60 秒。
 - **存储保护**：两轮 UFS、双份 GPT 和分区节点证明一致后提前结束等待；就绪证明未通过时，保留约 10 秒的有界等待及后续独立只读检查。桌面沿用 Rec 对原厂 LUN 3/5 自指备份头的有限兼容，仍核对 GPT 校验和、主备内容及 sysfs 几何，不写盘修表。持久化桌面仅封存内部 UFS，外接磁盘保持原权限；安装、充电和失败回退封存全部 SCSI 设备。
 - **配套核验**：boot/rootfs 的 `LIUQIN_DESKTOP_UFS_ONLY_V2` 策略与设备支持包须匹配；新根交接前后重验节点身份，失败则拒绝桌面启动，不写盘修表。
@@ -162,20 +197,22 @@ Fedora 系统镜像还会安装 `liuqin-folio-fw` RPM，包含普通款 `0x02` �
 引导写入、回退与系统内更新器的验收限制见[内核更新](KERNEL-UPDATES.md)。
 
 Fedora 原生 boot 的充电环境使用目标系统的 ARM64 Python、服务所需扩展及其动态库。
-标准构建会自动准备该环境。启用 Plymouth 时两者来自同一次 Fedora 软件包事务。
+标准构建会自动准备该环境。启用 Plymouth 时，图形启动与充电环境的共享库来自该发行版的同一次软件包事务。
 单独调用 `build-liuqin-native-boot.sh` 时，`CHARGER_RUNTIME` 指向同版构建收集的充电目录，
 `KERNEL_MODULES_DIR` 指向对应内核的模块产物。默认 Fedora 将温控依赖的 SPMI ADC5 内置。
 自定义配置编为模块时，构建会从已校验的模块包中取出 ADC 及其依赖。[运行环境收集器](../build/lib/charger_runtime.py) · [关机充电](FASTCHARGE.md#关机充电)
 
 ### 根文件系统格式
 
-同一 rootfs 归档支持安装为 ext4 或 Btrfs。Btrfs 要求目标内核和 Rec 均内置 `CONFIG_BTRFS_FS=y`、安装 runtime 提供 ARM64 Btrfs 工具；Fedora 配方安装 `btrfs-progs`。GUI 核对实际能力，不支持时只开放 ext4；更改支持范围须重建配套 boot/rootfs 并使用兼容 Rec。
+同一 rootfs 归档支持安装为 ext4 或 Btrfs。Btrfs 要求目标内核和 Rec 均内置 `CONFIG_BTRFS_FS=y`，安装 runtime 提供 ARM64 Btrfs 工具。Fedora 和 Arch 配方均安装 `btrfs-progs`。GUI 核对实际能力，不支持时只开放 ext4；更改支持范围须重建配套 boot/rootfs 并使用兼容 Rec。
 
-Btrfs 使用单设备、元数据 DUP、Zstd 三级压缩和 `native-root` 子卷，`/home` 位于其中，不自动创建快照。启动检查使用 `ro,rescue=nologreplay,subvolid=5` 避免日志重放。安装、桌面启动与正常重启已验证。
+Btrfs 使用单设备、元数据 DUP、Zstd 三级压缩和 `native-root` 子卷，`/home` 位于其中，不自动创建快照。启动检查使用 `ro,rescue=nologreplay,subvolid=5` 避免日志重放。Fedora 已验证安装、桌面启动与正常重启。
 
 ### rootfs 软件与 overlay
 
-完整软件清单见 [Fedora 配方](../build/rootfs/fedora-plasma.json)。
+两个发行版的桌面软件清单见 [Fedora 配方](../build/rootfs/fedora-plasma.json)和 [Arch Linux ARM 配方](../build/rootfs/archlinuxarm-plasma.json)。
+
+Arch Linux ARM 使用 `plasma-meta` 安装 Plasma 桌面。Fedora 45 使用 `@kde-desktop` 安装 KDE 软件组的必选和默认成员。可分别用 `pacman -Si plasma-meta` 和 `dnf5 group info kde-desktop` 查看仓库当前列出的成员。平板所需的虚拟键盘运行库、硬件支持和额外应用继续由配方指定。
 
 图形使用 Fedora 官方 Mesa Freedreno/Turnip；配方包含 Rusticl OpenCL、ICD 加载器和
 `clinfo`。选用 `mesa-libOpenCL` 时，构建会校验固定的 Mesa libclc 发布文件并打包
@@ -190,15 +227,14 @@ LLVM/libclc 基线，升级基线时需重新核对。
 构建、解锁与恢复官方包的步骤见 [Fedora FFmpeg 配方](../build/ffmpeg/README.md)，
 硬件验证见 [视频接口](VIDEO.md)。
 
-默认配方也安装官方 `obs-studio`，自动构建并安装独立的 H.264/H.265 V4L2 编码器
+Fedora 默认配方也安装官方 `obs-studio`，自动构建并安装独立的 H.264/H.265 V4L2 编码器
 RPM。插件使用同次 FFmpeg 构建的开发包，在独立 ARM64 根中编译、运行包适配测试，
 并检查真实共享库/API；开发包不进入桌面镜像。它不覆盖或锁定官方 OBS。
 单独构建、安装与缓存规则见 [OBS 插件](../build/obs-v4l2/README.md)。
 
 同时提供 [Firefox 系统 FFmpeg 启动适配](../build/firefox/README.md)：默认配方安装
-Bubblewrap，选用修复 FFmpeg 时添加 `/usr/local` 下的独立入口与兼容名单。
-不重建或锁定 Firefox，不改写官方 RPM 文件；未知版本自动回到原版媒体库，
-VP9 会暂时使用软件解码。已有 overlay 的本地启动器保留，维护兼容名单后重新装配。
+Bubblewrap，选用修复 FFmpeg 时安装独立入口和 VP9 筛选库。Firefox 沿用发行版更新。
+新版本通过接口检查后可继续使用系统 VP9 硬解，检查失败时自动使用原版。已有 overlay 的本地入口优先。
 
 板级 overlay 为用户会话和登录 shell 设置 `IR3_SHADER_DEBUG=noearlypreamble` 及独立
 缓存目录，规避 A730 的跨步复制错误。此设置也影响继承环境的 IR3 图形应用；已有系统
@@ -207,7 +243,7 @@ VP9 会暂时使用软件解码。已有 overlay 的本地启动器保留，维�
 | 字段 | 用途 |
 | --- | --- |
 | `distribution`、`desktop` | 发行版与桌面，如 `fedora`、`plasma` |
-| `packages` / `remove` | 额外安装 / 裁剪软件；保留启动及设备运行依赖 |
+| `packages` / `remove` | 额外安装 / 裁剪软件；Fedora 的 `packages` 也接受 `@组ID` |
 | `overlay` | 合并到根目录的配置目录，只允许普通文件、目录和不离开目标根的相对链接，不可写运行时挂载目录 |
 | `first_boot_setup` | 必填布尔值。选 `true` 在首次开机时创建账号，选 `false` 在构建时预置账号 |
 
@@ -218,15 +254,15 @@ Fedora 桌面安装推荐依赖，`remove` 清单阻止相应弱依赖引入并�
 ### 首次设置与输入法
 
 - `first_boot_setup: true`：不预置普通用户或密码，也不生成 `out/login/` 凭据。开机由 Plasma Setup 设置语言、网络、时区、设备名和账号，完成标记为 `/etc/plasma-setup-done`，不要在已有系统上删除此标记重做初始化。
-- `first_boot_setup: false`：填写 `user`，可选 `hostname`、`password_file`。密码文件须为权限 0600 的单行文件；省略时生成随机密码，存入权限 0600 的 `out/login/<发行版>-plasma-<内容标识>.txt`。
+- `first_boot_setup: false`：填写 `user`，可选 `hostname`、`password_file`。密码文件须为权限 0600 的单行文件；省略时生成随机密码，存入对应桌面构建缓存的 `assembled/login.txt`，权限为 0600。
 - 首次设置期间合盖只熄屏，开盖可继续向导。进入新账号后，合盖默认锁屏并熄屏，用户可在电源设置中调整。
-- 默认使用 Plasma 屏幕键盘，保留 Fcitx5、移除重复的 IBus/Maliit 主程序；不要用 `langpacks-zh_CN` 元包重新引入 IBus 拼音。
+- 两个配方均默认使用 Plasma 屏幕键盘。两个配方也预装 Fcitx5。Fedora 移除重复的 IBus/Maliit 主程序，勿用 `langpacks-zh_CN` 元包重新引入 IBus 拼音。以下 Fcitx5 设置适用于安装了相应输入法包的配方。
 - Wayland 可在“系统设置 → 键盘 → 虚拟键盘”切换 Plasma 键盘与 Fcitx 5；后者是输入框架启动器，不提供屏幕按键。两者不能同时占用 KWin 输入法接口。
 - 共用 `XMODIFIERS=@im=fcitx`，清除全局 `QT_IM_MODULES`；Wayland 不全局设置 `GTK_IM_MODULE`、`QT_IM_MODULE`、`SDL_IM_MODULE`，X11 将三项设为 `fcitx` 并自动启动 Fcitx5。旧 Qt/XWayland 应用可单独用 `QT_IM_MODULE=fcitx 程序名`。
 
 ## 已知问题
 
-- 基础系统归档固定 SHA256，但 DNF 仓库尚未整体锁定快照；实际软件版本记录在 `packages.tsv`，GPU 插件构建依赖另见 `stats-packages.tsv`。相同配方重新装配可能得到不同包版本。
+- 基础系统归档固定 SHA256，但 DNF 和 pacman 仓库尚未整体锁定快照；实际软件版本记录在 `packages.tsv`，GPU 插件构建依赖另见 `stats-packages.tsv`。相同配方重新装配可能得到不同包版本。
 - rootless 依赖不足或仅有单 UID 映射时构建停止，不自动转为 sudo。已有 rootful 环境可显式设置 `LIUQIN_ROOTFS_MODE=sudo`；旧缓存所有者不会随模式切换而改变。
 - 构建和离线检查通过不等于新内核完成硬件验收；实机范围与待解决项见[适配清单](HARDWARE.md)。
 

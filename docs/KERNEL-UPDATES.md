@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) ｜ [构建指南](BUILD.md) ｜ [硬件支持](HARDWARE.md)
 
-项目通过版本化 RPM 交付配套 boot 与模块，允许保留旧内核。
+项目通过 Fedora RPM 或 Arch Linux ARM 的 pacman 包交付配套 boot 与模块，允许保留旧内核。
 安装软件包、Fastboot 临时启动、A 槽固定与回读已验证。
 系统内手动 `apply`、普通重启和 `confirm` 已在单台设备的多系统 ext4 默认根上验证；
 RPM 事务钩子的自动写入、故障恢复及其他布局仍需分别验收。
@@ -37,6 +37,8 @@ devbox run build -- --target packages
 该命令自动准备目标内核、模块和 boot，不重建桌面或安装环境，输出到
 `out/build/from-source/fedora-kernel-rpms-<内容标识>/rpms/`。
 
+Arch 使用 `devbox run build -- --config out/configs/archlinuxarm.json --target packages`。产物位于命令输出的 `arch-kernel-packages-<内容标识>/packages/`。镜像和模块的 pacman 包名包含内核身份摘要，事务钩子用它校验版本冲突、保护运行和回退所需的模块。
+
 同批软件包一起使用：
 
 | 软件包 | 内容 |
@@ -56,7 +58,7 @@ devbox run build -- --target packages
 
 ## 已安装系统更新
 
-1. 把同批软件包复制到平板，执行 `sudo dnf install ./*.rpm`。
+1. 把同批软件包复制到平板，在 Fedora 执行 `sudo dnf install ./*.rpm`。使用版本化 pacman 内核包的 Arch 系统执行 `sudo pacman -U ./*.pkg.tar.zst`。
    默认只安装文件，不写 boot。
 2. 经电脑 Fastboot 临时验证桌面和硬件。多系统安装须先按[临时启动步骤](BUILD.md#已安装系统的临时启动)绑定并核对测试副本。正常重启回已安装的默认内核后再做更新预检，更新器要求运行内核与 `boot_a` 匹配。
 3. 执行 `sudo liuqin-boot-update check <release>` 与

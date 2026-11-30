@@ -1,0 +1,14 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+import re
+import subprocess
+import sys
+
+for name in sys.stdin.read().splitlines():
+    match = re.fullmatch(r'liuqin-kernel-(?:modules|image)-([0-9][a-z0-9.+-]*liuqin[a-z0-9.+-]*)\.([0-9a-f]{64})\.([0-9a-f]{64})', name)
+    if not match:
+        sys.exit('Invalid Liuqin kernel transaction target: '+name)
+    release, image, modules = match.groups()
+    args = {'check': ['check-version', release, image, modules], 'remove': ['can-remove', release],
+            'apply': ['hook', release]}[sys.argv[1]]
+    subprocess.run(['/usr/bin/liuqin-boot-update', *args], check=True)

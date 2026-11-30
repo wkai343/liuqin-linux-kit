@@ -18,6 +18,8 @@ import tempfile
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / 'build/lib'))
 from source_build import arm64_registration
+sys.path.insert(0, str(PROJECT / 'shared'))
+from liuqin_partitions import partition_arguments
 
 APPLETS = '''awk base64 basename blockdev cat chmod chown chroot cp cttyhack cut date dd
  dirname dmesg du echo find findfs grep gzip head hostname id ip kill
@@ -90,8 +92,18 @@ print(ssl.OPENSSL_VERSION)
             chroot('/usr/sbin/mkfs.btrfs', '-q', '-f', '/fixtures/btrfs')
             chroot('/usr/bin/btrfs', 'check', '--readonly', '/fixtures/btrfs')
             chroot('/usr/sbin/mkfs.f2fs', '-f', '/fixtures/f2fs')
-            chroot('/usr/sbin/sgdisk', '-o', '-n', '1:2048:4095', '-c', '1:rec-fixture', '/fixtures/gpt')
-            assert 'rec-fixture' in chroot('/usr/sbin/sgdisk', '-i', '1', '/fixtures/gpt')
+            chroot('/usr/sbin/sgdisk', '-o', '-n', '1:2048:4095', '-c', '1:rec-fixture',
+                   '--attributes=1:set:2', '/fixtures/gpt')
+            original = chroot('/usr/sbin/sgdisk', '-i', '1', '/fixtures/gpt')
+            assert 'rec-fixture' in original and 'Attribute flags: 0000000000000004' in original
+            part = dict(number=2, first_sector=4096, last_sector=8191,
+                        partuuid='8836aabb-0980-4355-a396-b40ba7357ed1', name='lqr_8836aabb0980')
+            args = partition_arguments(dict(partitions=[part], source=dict(inventory=['rec-fixture'])))
+            chroot('/usr/sbin/sgdisk', *args, '/fixtures/gpt')
+            added = chroot('/usr/sbin/sgdisk', '-i', '2', '/fixtures/gpt')
+            assert part['partuuid'] in added.lower() and part['name'] in added
+            assert 'Attribute flags: 0000000000000000' in added
+            assert chroot('/usr/sbin/sgdisk', '-i', '1', '/fixtures/gpt') == original
             # Same /proc/self/fd route used by the scoped partition editor.
             chroot('/usr/bin/python3', '-I', '-B', '-c',
                    "import os,subprocess;fd=os.open('/fixtures/gpt',os.O_RDONLY);"

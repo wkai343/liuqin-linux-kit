@@ -1,0 +1,49 @@
+pkgbase=libcamera
+pkgname=(libcamera libcamera-ipa libcamera-tools gst-plugin-libcamera)
+pkgver=0.7.2
+pkgrel=4.1
+arch=(aarch64)
+pkgdesc='Camera support library with Xiaomi Pad 6 Pro ISP, calibration and focus'
+license=(LGPL-2.1-or-later GPL-2.0-or-later BSD-2-Clause)
+depends=(glibc gcc-libs libelf libyaml libyuv libunwind gnutls systemd-libs)
+makedepends=(meson ninja pkgconf python-jinja python-ply python-yaml openssl
+             libdrm libevent libtiff libjpeg-turbo gst-plugins-base glib2-devel)
+options=(!strip)
+prepare() {
+  mkdir camera
+  tar -xf "$startdir/input/source.tar" -C camera --strip-components=1
+  cd camera
+  printf '%s\n' "$pkgver" > .tarball-version
+  while read -r change; do
+    patch --batch --fuzz=0 -Np1 -i "$startdir/input/$change"
+  done < "$startdir/input/series"
+}
+build() {
+  meson setup build camera --prefix=/usr --libdir=lib --libexecdir=lib --buildtype=plain \
+    --wrap-mode=nodownload -Dwerror=false -Db_pie=true -Dpipelines=simple,uvcvideo -Dipas=simple \
+    -Dcam=enabled -Dqcam=disabled -Dgstreamer=enabled -Dpycamera=disabled \
+    -Dv4l2=enabled -Ddocumentation=disabled -Dtest=false -Dlc-compliance=disabled
+  meson compile -C build -j "$LIUQIN_JOBS"
+  DESTDIR="$srcdir/install" meson install -C build --no-rebuild
+}
+package_libcamera() {
+  provides=(libcamera.so libcamera-base.so)
+  depends+=(libcamera-ipa)
+  cp -a --no-preserve=ownership "$srcdir/install/." "$pkgdir/"
+  rm -r "$pkgdir/usr/bin" "$pkgdir/usr/lib/libcamera" "$pkgdir/usr/lib/gstreamer-1.0"
+}
+package_libcamera-ipa() {
+  depends=("libcamera=$pkgver")
+  mkdir -p "$pkgdir/usr/lib"
+  cp -a --no-preserve=ownership "$srcdir/install/usr/lib/libcamera" "$pkgdir/usr/lib/"
+}
+package_libcamera-tools() {
+  depends=("libcamera=$pkgver" libevent libdrm libtiff)
+  mkdir -p "$pkgdir/usr"
+  cp -a --no-preserve=ownership "$srcdir/install/usr/bin" "$pkgdir/usr/"
+}
+package_gst-plugin-libcamera() {
+  depends=("libcamera=$pkgver" gst-plugins-base-libs)
+  mkdir -p "$pkgdir/usr/lib"
+  cp -a --no-preserve=ownership "$srcdir/install/usr/lib/gstreamer-1.0" "$pkgdir/usr/lib/"
+}

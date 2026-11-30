@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: MIT
 """Exercise public theme generation, boot selection and shutdown cache boundaries."""
 from pathlib import Path
-import importlib.util
 import json
 import os
 import runpy
@@ -13,13 +12,10 @@ from unittest.mock import patch
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PROJECT/'build/lib'), str(PROJECT/'shared')]
-from splash_assets import bootargs, install_themes, supports_firmware, theme_files
+from splash_assets import boot_splash_files, bootargs, install_themes, supports_firmware, theme_files
 
 D = runpy.run_path(str(PROJECT/'device/board-overlay/usr/libexec/liuqin-splash-orientation'))
 G = D['prepare'].__globals__
-spec = importlib.util.spec_from_file_location('fedora_root', PROJECT/'build/scripts/build-fedora-root.py')
-root_builder = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(root_builder)
 
 
 class Assets(unittest.TestCase):
@@ -97,7 +93,7 @@ class Direction(unittest.TestCase):
 
     def test_direct_daemon_entrypoint_and_single_environment_argument(self):
         for name,mode in [('poweroff','shutdown'),('halt','shutdown'),('reboot','reboot')]:
-            text=root_builder.boot_splash_files()['etc/systemd/system/plymouth-'+name+'.service.d/30-liuqin-orientation.conf']
+            text=boot_splash_files()['etc/systemd/system/plymouth-'+name+'.service.d/30-liuqin-orientation.conf']
             start=next(line for line in text.splitlines() if line.startswith('ExecStart=/'))
             self.assertTrue(start.startswith('ExecStart=/usr/bin/plymouthd --mode='+mode))
             self.assertIn('--kernel-command-line=${LIUQIN_PLYMOUTH_CMDLINE}',start)

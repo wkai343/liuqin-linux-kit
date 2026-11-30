@@ -1,0 +1,25 @@
+{
+  "distribution": "archlinuxarm",
+  "desktop": "plasma",
+  "packages": [
+    "plasma-meta", "qt6-virtualkeyboard", "konsole", "dolphin", "noto-fonts", "noto-fonts-cjk",
+    "plymouth", "mesa", "vulkan-freedreno", "pipewire-alsa", "pipewire-pulse", "wireplumber",
+    "alsa-ucm-conf", "alsa-utils", "bluez", "bluez-utils", "chrony",
+    "python-gobject", "gtk3", "libayatana-appindicator", "wpa_supplicant", "iw",
+    "python-dbus", "git", "base-devel", "paru", "zram-generator", "liuqin-folio-fw",
+    "firefox", "firefox-i18n-zh-cn", "bubblewrap", "fcitx5", "fcitx5-chinese-addons",
+    "fcitx5-configtool", "fcitx5-gtk", "fcitx5-qt", "flatpak", "kdeconnect",
+    "kate", "gwenview", "okular", "ark", "kcalc", "khelpcenter",
+    "xdg-user-dirs", "podman", "haruna", "elisa", "mpv",
+    "partitionmanager", "parted", "qt6-translations", "bash-completion", "rsync", "wget", "nano",
+    "less", "fastfetch", "man-db", "man-pages", "dosfstools", "exfatprogs", "ntfs-3g", "usbutils",
+    "psmisc", "zip", "unzip", "opencl-mesa", "ocl-icd", "libclc", "clinfo", "liuqin-ksystemstats-gpu", "fprintd", "liuqin-fingerprint",
+    "libcamera", "libcamera-ipa", "libcamera-tools", "gst-plugin-libcamera", "pipewire-libcamera",
+    "liuqin-pipewire-libcamera", "kamoso", "snapshot", "gst-plugin-pipewire", "gst-plugin-qml6",
+    "gst-plugins-good", "gst-plugins-bad", "gst-libav", "openh264", "v4l-utils",
+    "ffmpeg", "obs-studio-plugin-liuqin-v4l2"
+  ],
+  "remove": [],
+  "overlay": "build/rootfs/plasma-overlay",
+  "first_boot_setup": true
+}

@@ -562,7 +562,10 @@ class SourceTests(unittest.TestCase):
         with patch.object(root_builder.shutil,'which',return_value='/host/tools/chroot'), \
              patch.object(root_builder.subprocess,'run') as run:
             root_builder.chroot(self.root,['dnf','makecache'])
-        self.assertEqual(run.call_args.args[0],['/host/tools/chroot',str(self.root),'dnf','makecache'])
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[:4], ['/host/tools/chroot', str(self.root), '/usr/bin/env', '-i'])
+        self.assertIn('PATH=/usr/sbin:/usr/bin:/sbin:/bin', argv[4:-2])
+        self.assertEqual(argv[-2:], ['dnf', 'makecache'])
         self.assertEqual(run.call_args.kwargs['env']['PATH'],'/usr/sbin:/usr/bin:/sbin:/bin')
 
 

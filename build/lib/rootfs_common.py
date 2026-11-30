@@ -1,36 +1,52 @@
 # SPDX-License-Identifier: MIT
-"""Shared Fedora rootfs assembly helpers (no distribution/tool-runtime CLI)."""
+"""Shared target rootfs assembly helpers (no distribution/tool-runtime CLI)."""
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import signal
+import time
 import shutil
 import stat
 import subprocess
 
 from source_build import sha
+from device_overlay import display_defaults
 
 PROJECT = Path(__file__).resolve().parents[2]
 
 
 def recipe(path, distribution='fedora'):
     data = json.loads(Path(path).read_text())
-    if not isinstance(data, dict) or data.get('distribution') != distribution or distribution != 'fedora' or data.get('desktop') != 'plasma':
-        raise ValueError('目标系统只支持 Fedora + Plasma 配方。')
+    if not isinstance(data, dict) or data.get('distribution') != distribution or distribution not in ('fedora', 'archlinuxarm') or data.get('desktop') != 'plasma':
+        raise ValueError('需要 Fedora 或 Arch Linux ARM 的 Plasma 配方。')
     for field in ('packages','remove'):
         values = data.get(field, [])
-        if not isinstance(values, list) or any(not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9+._-]*(?:=[A-Za-z0-9.+:~_-]+)?',name) for name in values):
+        pattern = r'[A-Za-z0-9][A-Za-z0-9+._-]*(?:=[A-Za-z0-9.+:~_-]+)?'
+        if distribution == 'fedora' and field == 'packages':
+            pattern += r'|@[A-Za-z0-9][A-Za-z0-9_-]*'
+        if not isinstance(values, list) or any(not isinstance(name,str) or not re.fullmatch(pattern,name) for name in values):
             raise ValueError(field + ' 必须是软件包名称列表。')
     if set(data.get('remove',[])) & {'systemd','systemd-sysv','systemd-udev','udev','sudo','python3','kmod','network-manager','NetworkManager'}:
         raise ValueError('不能移除必要的启动或管理组件。')
     if not isinstance(data.get('first_boot_setup'), bool):
         raise ValueError('配方必须显式设置 first_boot_setup 为 true 或 false。')
+    if distribution == 'archlinuxarm':
+        protected = {'base', 'systemd', 'pacman', 'archlinuxarm-keyring', 'sudo', 'python', 'kmod',
+                     'networkmanager', 'btrfs-progs', 'plasma-desktop', 'plasma-workspace',
+                     'plasma-login-manager', 'plasma-keyboard', 'iio-sensor-proxy'}
+        if 'plymouth' in data.get('packages', []):
+            protected.update(('plymouth', 'python-dbus'))
+        if protected.intersection(data.get('remove', [])):
+            raise ValueError('不能移除 Arch Linux ARM 的系统、登录或设备组件。')
     data.setdefault('hostname','liuqin')
     if data['first_boot_setup']:
         if data.get('user') is not None or data.get('password_file') is not None:
             raise ValueError('首次开机创建账号时，不要设置 user 或 password_file。')
         protected={'plasma-workspace','plasma-setup','plasma-login-manager','kwin','plasma-keyboard','qt6-qtvirtualkeyboard'}
+        if distribution == 'archlinuxarm':
+            protected.update(('qt6-virtualkeyboard', 'shadow', 'polkit'))
         if set(data.get('remove',[])) & protected:
             raise ValueError('不能移除首次初始化所需的组件。')
     elif not isinstance(data.get('user'),str) or not re.fullmatch(r'[a-z_][a-z0-9_-]{0,30}',data['user']) or data['user'] in ('root','fastrpc','plasma-setup'):
@@ -51,11 +67,56 @@ def extract(archive, expected, root):
     subprocess.run(['sh',str(PROJECT/'build/lib/rootfs-archive.sh'),'extract',str(root),str(archive)],check=True)
 
 
+def configure_login_output(root):
+    panel, curve = display_defaults(root)
+    degrees = panel['keyboard_rotation_degrees']
+    output = dict(connectorName=panel['internal_connector'],
+                  transform=f'Rotated{degrees}' if degrees else 'Normal',
+                  autoRotation='InTabletMode', scale=panel['scale'])
+    defaults = [dict(name='outputs', data=[output]), dict(name='setups', data=[])]
+    write_config(root,'usr/share/liuqin/plasma-login/kwinoutputconfig.json',
+                        json.dumps(defaults,indent=2)+'\n')
+    # Only the setup and desktop sessions receive the learned-brightness seed.
+    output.update(automaticBrightness=True, autoBrightnessCurve=[[lux, value / 255] for lux, value in curve])
+    write_config(root,'etc/xdg/kwinoutputconfig.json',json.dumps(defaults,indent=2)+'\n')
+    write_config(root,'usr/lib/systemd/user/plasma-login-kwin_wayland.service.d/10-liuqin-display.conf',
+        '[Service]\nEnvironment="XDG_CONFIG_DIRS=/usr/share/liuqin/plasma-login:%h/.config/kdedefaults:/etc/xdg"\n')
+
+
+def configure_input(root):
+    write_config(root,'etc/xdg/kwinrc',
+        '[Wayland]\nInputMethod=/usr/share/applications/org.kde.plasma.keyboard.desktop\nVirtualKeyboardEnabled=true\n')
+    if not (root/'usr/bin/fcitx5').is_file():return
+    write_config(root,'etc/xdg/fcitx5/profile',
+        '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n'
+        '[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n'
+        '[Groups/0/Items/1]\nName=pinyin\nLayout=\n[GroupOrder]\n0=Default\n')
+    env=(PROJECT/'build/rootfs/fedora-input-env.sh').read_text()
+    write_config(root,'etc/xdg/plasma-workspace/env/90-liuqin-fcitx5.sh',env)
+    (root/'etc/xdg/plasma-workspace/env/90-liuqin-fcitx5.sh').chmod(0o755)
+    write_config(root,'etc/profile.d/90-liuqin-fcitx5.sh',env)
+    # Native Wayland Fcitx must be started by KWin when selected, rather than
+    # racing the touch keyboard for the compositor's input-method socket.
+    write_config(root,'usr/libexec/liuqin-fcitx5-autostart',
+        '#!/bin/sh\n[ "${XDG_SESSION_TYPE:-}" = x11 ] || exit 0\nexec /usr/bin/fcitx5\n')
+    (root/'usr/libexec/liuqin-fcitx5-autostart').chmod(0o755)
+    write_config(root,'etc/xdg/autostart/org.fcitx.Fcitx5.desktop',
+        '[Desktop Entry]\nType=Application\nName=Fcitx 5 (X11)\n'
+        'Exec=/usr/libexec/liuqin-fcitx5-autostart\nTryExec=fcitx5\nNoDisplay=true\nOnlyShowIn=KDE;\n')
+    # GTK's Wayland backend prefers its native text-input module; these
+    # template settings select Fcitx for legacy GTK applications on X11.
+    write_config(root,'etc/skel/.gtkrc-2.0','gtk-im-module="fcitx"\n')
+    write_config(root,'etc/skel/.config/gtk-3.0/settings.ini','[Settings]\ngtk-im-module=fcitx\n')
+    write_config(root,'etc/skel/.config/gtk-4.0/settings.ini','[Settings]\ngtk-im-module=fcitx\n')
+
+
 def chroot(root, command, **kwargs):
-    executable = shutil.which('chroot')
-    if not executable: raise ValueError('缺少宿主 chroot，请使用 Devbox 环境。')
-    return subprocess.run([executable,str(root),*command],check=True,
-        env=dict(os.environ,PATH='/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL='C'),**kwargs)
+    env=dict(os.environ,PATH='/usr/sbin:/usr/bin:/sbin:/bin',LC_ALL='C.UTF-8')
+    variables=['PATH=/usr/sbin:/usr/bin:/sbin:/bin','LC_ALL=C.UTF-8','HOME=/root']
+    for name in ('http_proxy','https_proxy','no_proxy','HTTP_PROXY','HTTPS_PROXY','NO_PROXY'):
+        if os.environ.get(name):variables.append(name+'='+os.environ[name])
+    return subprocess.run([shutil.which('chroot'),str(root),'/usr/bin/env','-i',
+        *variables,*command],env=env,check=True,**kwargs)
 
 
 def overlay(source, root):
@@ -92,6 +153,15 @@ def write_config(root,name,content):
     path.write_text(content);path.chmod(0o644)
 
 
+def require_fresh_setup(root):
+    marker = root/'etc/plasma-setup-done'
+    for line in (root/'etc/passwd').read_text().splitlines():
+        if 1000 <= int(line.split(':')[2]) <= 60000:
+            raise ValueError('首次初始化镜像已有普通账号：' + line.split(':')[0])
+    if marker.exists() or marker.is_symlink():
+        raise ValueError('首次初始化镜像已有完成标记。')
+
+
 def configure_account(root, data, output, admin_group='wheel'):
     user=data['user']; chroot(root,['useradd','-m','-s','/bin/bash','-G',admin_group,user])
     if data.get('password_file'):
@@ -116,3 +186,38 @@ def remove_desktop_rescue_activation(root):
         path.unlink()
     elif path.exists() or path.is_symlink():
         raise ValueError('Review the modified retired desktop USB rescue activation before building.')
+
+
+def configure_flatpak(root, run):
+    if not (root/'usr/bin/flatpak').is_file():return
+    try:
+        run(root,['flatpak','--system','remote-add','--if-not-exists','--from',
+                     'flathub','https://dl.flathub.org/repo/flathub.flatpakrepo'],timeout=120)
+    finally:stop_flatpak_agents(root)
+
+
+def stop_flatpak_agents(root):
+    # OSTree's temporary GPG import may leave agents holding /dev/null open.
+    # Inspect the target's freshly mounted proc, never the host /proc view.
+    proc=root/'proc'
+    if not proc.is_dir():return
+    stopped=[]
+    for process in proc.iterdir():
+        if not process.name.isdecimal():continue
+        try:
+            args=(process/'cmdline').read_bytes().split(b'\0')
+            if not any(Path(os.fsdecode(arg)).name=='gpg-agent' for arg in args if arg):continue
+            index=args.index(b'--homedir')
+            if not args[index+1].startswith(b'/tmp/ostree-gpg-'):continue
+            if os.getpid()!=1:raise RuntimeError('Flatpak 密钥导入清理需要独立 PID 命名空间。')
+            os.kill(int(process.name),signal.SIGTERM);stopped.append(process)
+        except (FileNotFoundError,ProcessLookupError,ValueError,IndexError):continue
+    deadline=time.monotonic()+5
+    for process in stopped:
+        while process.exists():
+            try:
+                state=next(line for line in (process/'status').read_text().splitlines() if line.startswith('State:'))
+                if state.split()[1]=='Z':break
+            except FileNotFoundError:break
+            if time.monotonic()>deadline:raise RuntimeError('Flatpak 临时签名进程未退出。')
+            time.sleep(0.05)

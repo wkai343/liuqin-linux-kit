@@ -28,6 +28,8 @@
 
 ## 构建和安装
 
+Arch Linux ARM 镜像预装独立插件。构建时从锁定版本的上游源码编译 libobs 开发库，用它链接插件并运行测试。系统中安装兼容的原生 OBS 33 后，OBS 会发现插件。Flatpak 使用自己的插件目录。OBS 33 的系统插件目录是 `/usr/lib/obs-modules/plugins`，语言文件位于 `/usr/share/obs/obs-modules/plugins/liuqin-v4l2`。可通过“设置 → 输出 → 高级 → 录像 → 标准”核对两个 Iris 编码器，并用 `tests/video/obs-v4l2-record.py` 对生成的测试画面录制和核验帧数。[Arch 软件包配方](../arch-packages/obs-studio-plugin-liuqin-v4l2/PKGBUILD)
+
 默认 `devbox run build` 会安装 Fedora 官方 `obs-studio`，并通过独立的
 `fedora-obs-v4l2` 阶段构建、安装 `obs-studio-plugin-liuqin-v4l2` RPM。
 已有系统只需要插件包时，在仓库根目录运行：

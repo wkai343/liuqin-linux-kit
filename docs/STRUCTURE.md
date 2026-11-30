@@ -10,7 +10,8 @@ build/
   lib/              镜像、归档和装配工具
   devbox/           主机环境、构建编排与配置示例
   kernel/           内核来源、配置与补丁
-  rootfs/           Fedora 基础系统来源、软件配方与 overlay
+  rootfs/           Fedora 与 Arch Linux ARM 基础系统来源、软件配方与 overlay
+  plasma-setup/     从 KDE 发布源码构建 Arch Linux ARM 首次启动向导的 PKGBUILD
   ffmpeg/           固定 Fedora SRPM、Iris V4L2 补丁和播放器默认设置
   firefox/          系统 FFmpeg 启动适配与已验证兼容名单
   obs-v4l2/         独立 OBS 硬件编码器、CMake 构建与本地化资源
@@ -57,7 +58,7 @@ out/                中间文件、成品和报告
 
 Fedora 的 `liuqin-device-support` 还安装 [设备配置](../device/rootfs-overlay)，包括内屏默认方向与缩放、环境光参考曲线、SensorProxy 激活、相机校准、音频和磁吸键盘映射。
 [Plasma 配置](../build/rootfs/plasma-overlay)提供 PowerDevil 合盖策略、登录服务和托盘入口。装配时先安装设备配置，再应用配方的桌面 overlay。
-默认系统构建 Fedora RPM。独立的 [DEB 设备包脚本](../build/scripts/build-liuqin-debs.sh)提供通用板级包，[内核打包工具](../build/scripts/build-liuqin-kernel-packages.py)也支持 DEB。仓库提供的桌面镜像配方使用 Fedora。
+默认系统构建 Fedora RPM。独立的 [DEB 设备包脚本](../build/scripts/build-liuqin-debs.sh)提供通用板级包，[内核打包工具](../build/scripts/build-liuqin-kernel-packages.py)也支持 DEB。Arch Linux ARM 桌面使用 pacman 装配，共用的板级文件和原生传感器组件由构建器装入根系统。
 两种包格式通过 [device_overlay.py](../build/lib/device_overlay.py) 装配 `board-overlay`，
 复制前检查已有目标文件与异常父路径。DEB 可用 `BOARD_OVERLAY` 指定来源；
 Fedora 设备包缓存跟踪板级目录及装配代码，服务激活链接由打包入口生成。
@@ -69,11 +70,11 @@ Fedora 设备包缓存跟踪板级目录及装配代码，服务激活链接由�
 | 位置 | 内容 |
 | --- | --- |
 | `out/build/from-source/` | 完成阶段缓存与 `.attempt-*` 失败目录 |
-| `--export-dir` 指定的新目录 | 本次 Fedora 构建的 `boot.img`、`rootfs.tar.gz`、启动契约与校验文件 |
+| `--export-dir` 指定的新目录 | 本次系统构建的 `boot.img`、`rootfs.tar.gz`、启动契约与校验文件 |
 | `out/releases/native-recovery-flash/` | 当前默认临时 Rec 及匹配的清单/状态 |
 | `out/releases/fixed-installers/<SHA256>/` | 设备绑定的固定安装版校验镜像与资格文件 |
 | `out/reports/` | 构建报告 |
-| `out/login/` | 仅预置账号模式生成的登录信息，权限 0600 |
+| 桌面缓存中的 `assembled/login.txt` | 仅预置账号模式生成的登录信息，权限 0600 |
 | 安装器 state-dir | 安装运行记录；设备备份使用单独选择的目录 |
 
 `python3 installer/package.py` 默认将安装器、公共模块、设备脚本和说明打包到 `out/releases/liuqin-linux-kit-installer-source.zip`。源码包排除构建环境、`installer/.venv`、系统镜像和设备备份。使用 `--native-recovery`、`--fixed-installer` 等选项时另附所选镜像、清单及相应的验收与许可材料。镜像声明见[原生 Rec 分发说明](../build/recovery/NATIVE-NOTICE.md)和[历史 TWRP 配套版说明](../build/recovery/NOTICE.md)。

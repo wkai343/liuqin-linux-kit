@@ -1,0 +1,11 @@
+pkgname=liuqin-fingerprint
+pkgver=0.1.0
+pkgrel=12
+arch=(aarch64)
+pkgdesc='Private FPC1264 fingerprint recognition stack for Xiaomi Pad 6 Pro'
+license=(MIT LGPL-2.1-or-later GPL-2.0-or-later)
+depends=(fprintd glib2 libgusb libgudev openssl polkit systemd-libs python kmod util-linux)
+options=(!strip)
+package() {
+  cp -a --no-preserve=ownership "$startdir/input/payload/." "$pkgdir/"
+}

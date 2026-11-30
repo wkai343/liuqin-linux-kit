@@ -1,0 +1,26 @@
+pkgname=liuqin-ksystemstats-gpu
+pkgver=6.8.2
+pkgrel=1
+arch=(aarch64)
+pkgdesc='Adreno GPU sensors for KSystemStats'
+license=(GPL-2.0-or-later)
+depends=(ksystemstats libksysguard kcoreaddons solid kio)
+makedepends=(cmake ninja extra-cmake-modules ki18n kcrash networkmanager-qt lm_sensors libnl libcap libdrm)
+prepare() {
+  tar -xf "$startdir/input/ksystemstats.tar.xz"
+  cd "ksystemstats-$pkgver"
+  cp "$startdir/input/adreno/"{AdrenoSysfs.h,LinuxAdrenoGpu.h,LinuxAdrenoGpu.cpp} plugins/gpu/
+  patch --batch --fuzz=0 -Np1 -i "$startdir/input/adreno/0001-adreno-platform-gpu.patch"
+}
+build() {
+  cmake -S "ksystemstats-$pkgver" -B build -G Ninja -DCMAKE_INSTALL_PREFIX=/usr \
+    -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DKDE_INSTALL_SYSTEMDUNITDIR=lib/systemd
+  cmake --build build --target ksystemstats_plugin_gpu --parallel "$LIUQIN_JOBS"
+}
+package() {
+  install -Dm755 build/bin/ksystemstats_plugin_gpu.so "$pkgdir/usr/lib/liuqin/qt6/plugins/ksystemstats/ksystemstats_plugin_gpu.so"
+  install -Dm644 "$startdir/input/adreno/50-liuqin-gpu.conf" "$pkgdir/usr/lib/systemd/user/plasma-ksystemstats.service.d/50-liuqin-gpu.conf"
+  sed -i 's|/usr/lib64/|/usr/lib/|g' "$pkgdir/usr/lib/systemd/user/plasma-ksystemstats.service.d/50-liuqin-gpu.conf"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "ksystemstats-$pkgver"/LICENSES/*
+}

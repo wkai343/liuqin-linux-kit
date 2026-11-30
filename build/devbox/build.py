@@ -205,7 +205,7 @@ def doctor():
 def test():
     for name in (
         'build/project-structure.py', 'build/devbox-build.py', 'build/source-build.py',
-        'build/device-overlays.py', 'android/stock-rom.py', 'build/fedora-build.py',
+        'build/device-overlays.py', 'android/stock-rom.py', 'build/fedora-build.py', 'build/archlinuxarm-build.py',
         'video/fedora-ffmpeg.py', 'camera/fedora-libcamera.py', 'video/fedora-obs.py',
         'video/firefox-media.py', 'gpu/fedora-stats.py', 'gpu/mesa-libclc.py',
         'desktop/fedora-startup.py', 'audio/speaker-tuning.py', 'input/nanosic-folio.py', 'input/folio-firmware.py',
@@ -265,7 +265,7 @@ def main():
     parser.add_argument('--target', choices=tuple(BUILD_TARGETS), help='build 的构建目标，默认 system（配套 boot/rootfs）')
     parser.add_argument('--config', type=Path, default=PROJECT / 'build.json')
     parser.add_argument('--configure-only', action='store_true')
-    parser.add_argument('--refresh',action='store_true',help='重新装配官方系统软件包阶段（DNF）')
+    parser.add_argument('--refresh',action='store_true',help='重新装配发行版软件包阶段（DNF 或 pacman）')
     parser.add_argument('--export-dir',type=Path,help='构建后将本次 boot/rootfs 与校验文件导出到新目录')
     args = parser.parse_args()
     if args.target is not None and args.action != 'build':

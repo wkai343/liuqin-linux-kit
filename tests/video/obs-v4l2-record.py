@@ -8,6 +8,7 @@ Independently software-decode the resulting files on another machine.
 import argparse
 import ctypes as C
 import json
+import os
 from pathlib import Path
 import time
 
@@ -34,6 +35,7 @@ class Packet(C.Structure):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--prefix', type=Path, default=Path('/usr'), help='OBS installation prefix')
     parser.add_argument('--plugin', required=True, type=Path)
     parser.add_argument('--data', required=True, type=Path)
     parser.add_argument('--image', required=True, type=Path)
@@ -54,7 +56,15 @@ def main():
     frame_ns = 1e9*step/args.fps_num
     output_dir = args.output.resolve()
     output_dir.mkdir(parents=True, exist_ok=False)
-    lib = C.CDLL('libobs.so.30', mode=C.RTLD_GLOBAL)
+    prefix = args.prefix.resolve()
+    libobs = next((directory/name for directory in (prefix/'lib64', prefix/'lib')
+                   for name in ('libobs.so', 'libobs.so.33', 'libobs.so.30') if (directory/name).is_file()), None)
+    if libobs is None:
+        parser.error('the OBS shared library is missing from the installation prefix')
+    libdir = libobs.parent
+    core = 'obs-modules/core' if (libdir/'obs-modules/core/obs-ffmpeg.so').is_file() else 'obs-plugins'
+    data_root = prefix/'share/obs'
+    lib = C.CDLL(str(libobs), mode=C.RTLD_GLOBAL)
 
     def fn(name, restype, *args):
         f = getattr(lib, name)
@@ -72,12 +82,12 @@ def main():
     fn('obs_set_nix_platform_display', None, ptr)(display)
     assert fn('obs_startup', C.c_bool, text, text, ptr)(b'en-US',
         str(output_dir/'config').encode(), None)
-    fn('obs_add_data_path', None, text)(b'/usr/share/obs/libobs')
+    fn('obs_add_data_path', None, text)(os.fsencode(data_root/'libobs'))
     assert fn('obs_reset_audio', C.c_bool, C.POINTER(AudioInfo))(C.byref(AudioInfo(48000, 2)))
-    video = VideoInfo(b'/usr/lib64/libobs-opengl.so', args.fps_num, args.fps_den, args.width, args.height,
+    video = VideoInfo(os.fsencode(libdir/'libobs-opengl.so'), args.fps_num, args.fps_den, args.width, args.height,
         args.width, args.height, 2, 0, True, 2, 1, 2)
     assert fn('obs_reset_video', C.c_int, C.POINTER(VideoInfo))(C.byref(video)) == 0
-    modules = [(f'/usr/lib64/obs-plugins/{name}.so', f'/usr/share/obs/obs-plugins/{name}')
+    modules = [(str(libdir/core/(name+'.so')), str(data_root/core/name))
                for name in ('image-source', 'obs-ffmpeg')]
     modules.append((str(args.plugin.resolve()), str(args.data.resolve())))
     for binary, data in modules:

@@ -101,6 +101,11 @@ class NativeAdbMixin:
             if remote_port:
                 try:self.adb('reverse','--remove',remote_port)
                 except (RuntimeError,OSError,subprocess.SubprocessError):pass
+                # adbd lists the numeric port, but the host tracks the exact
+                # requested name. Retire both before another transfer can
+                # reuse the device port with a different host endpoint.
+                try:self.adb('raw',f'reverse:killforward:tcp:localhost:{port}',timeout=10)
+                except (RuntimeError,OSError,subprocess.SubprocessError):pass
     def boot_adb_ram(self):
         image=self.engine.installer_snapshot
         if digest_file(image)!=self.engine.manifest['files'][self.engine.manifest.get('runtime_file','native-recovery.img')]:raise InstallerError('ADB Rec 镜像发生变化。')

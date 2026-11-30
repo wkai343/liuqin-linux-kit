@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
-"""Run tested Fedora Firefox builds with the matched system FFmpeg libraries."""
+"""Select the board's VP9 decoder while keeping Firefox updatable."""
+from enum import Enum
 import hashlib
 import json
 import os
@@ -9,12 +10,20 @@ import struct
 import subprocess
 import sys
 
-LIB = Path('/usr/lib64/firefox')
+ARCH = Path('/etc/arch-release').is_file()
+SYSTEM_LIB = Path('/usr/lib' if ARCH else '/usr/lib64')
+LIB = SYSTEM_LIB/'firefox'
 BIN = Path('/usr/bin')
 DATA = Path('/usr/local/share/liuqin-firefox')
 HELPER = Path('/usr/local/libexec/liuqin-firefox')
 HOST = Path('/usr/local/libexec/liuqin-firefox-host')
 MARKER = 'LIUQIN_FIREFOX_MEDIA_NAMESPACE'
+
+
+class Mode(Enum):
+    VENDOR = 'original media libraries'
+    MATCHED = 'system FFmpeg'
+    VP9 = 'system FFmpeg for VP9'
 
 
 def build_id(path):
@@ -67,12 +76,17 @@ def compatible(library, launcher, manifest, packages):
             not isinstance(manifest.get('firefox'), list) or
             any(not isinstance(item, dict) for item in manifest['firefox'])):
         raise ValueError('invalid compatibility manifest')
-    if packages != [manifest['ffmpeg_release']] * 2:
-        return False, 'untested FFmpeg packages'
+    matched_release = manifest['ffmpeg_release']
+    filter_release = manifest.get('vp9_ffmpeg_release', matched_release)
+    if not isinstance(filter_release, str) or not filter_release:
+        raise ValueError('invalid VP9 FFmpeg release')
+    if packages not in ([matched_release] * 2, [filter_release] * 2):
+        return Mode.VENDOR, 'untested FFmpeg packages'
     current = identity(library, launcher)
-    if not any(item.get('identity') == current for item in manifest['firefox']):
-        return False, 'untested Firefox build'
-    return True, 'tested Firefox and FFmpeg pair'
+    if packages == [matched_release] * 2 and any(
+            item.get('identity') == current for item in manifest['firefox']):
+        return Mode.MATCHED, 'tested Firefox and FFmpeg pair'
+    return Mode.VP9, 'VP9 filter and codec interfaces checked'
 
 
 def namespace_prefix():
@@ -80,8 +94,8 @@ def namespace_prefix():
     return ['/usr/bin/bwrap', '--bind', '/', '/', '--dev-bind', '/dev', '/dev']
 
 
-def command(active, library, binary, arguments):
-    if not active and library == LIB:
+def command(mode, library, binary, arguments):
+    if mode == Mode.VENDOR and library == LIB:
         return [str(BIN/'firefox'), *arguments]
     prefix = namespace_prefix()
     # Keep an unmodified directory view for internal restarts and package
@@ -89,11 +103,26 @@ def command(active, library, binary, arguments):
     prefix += ['--ro-bind', str(binary), str(HOST/'bin'),
                '--ro-bind', str(library), str(HOST/'firefox'),
                '--ro-bind', str(library), str(LIB)]
-    if active:
-        prefix += ['--ro-bind', str(HELPER), str(BIN/'firefox'),
-                   '--ro-bind', '/usr/lib64/libavcodec.so.63', str(LIB/'libmozavcodec.so'),
-                   '--ro-bind', '/usr/lib64/libavutil.so.61', str(LIB/'libmozavutil.so'),
-                   '--setenv', MARKER, '1']
+    if mode != Mode.VENDOR:
+        if ARCH or mode == Mode.VP9:
+            # Arch's internal restart may exec the ELF directly. Keep the
+            # browser and libxul paired with these codecs until that view exits.
+            names = ['firefox', 'libxul.so']
+            if mode == Mode.VP9:
+                names.append('libmozavutil.so')
+                if (library/'libgkcodecs.so').is_file():
+                    names.append('libgkcodecs.so')
+            for name in names:
+                prefix += ['--ro-bind', str(library/name), str(LIB/name)]
+        prefix += ['--ro-bind', str(HELPER), str(BIN/'firefox'), '--setenv', MARKER, '1']
+        if mode == Mode.VP9:
+            # Both names are inside the ordinary Firefox library directory,
+            # which the Utility audio sandbox can already access.
+            prefix += ['--ro-bind', str(library/'libmozavcodec.so'), str(LIB/'liuqin-ffvpx.so'),
+                       '--ro-bind', str(DATA/'vp9-filter.so'), str(LIB/'libmozavcodec.so')]
+        else:
+            prefix += ['--ro-bind', str(SYSTEM_LIB/'libavcodec.so.63'), str(LIB/'libmozavcodec.so'),
+                       '--ro-bind', str(SYSTEM_LIB/'libavutil.so.61'), str(LIB/'libmozavutil.so')]
     else:
         prefix += ['--ro-bind', str(binary/'firefox'), str(BIN/'firefox'),
                    '--unsetenv', MARKER]
@@ -104,27 +133,38 @@ def main():
     nested = (os.environ.get(MARKER) == '1' and
               (HOST/'bin/firefox').is_file() and (HOST/'firefox/libxul.so').is_file())
     library, binary = (HOST/'firefox', HOST/'bin') if nested else (LIB, BIN)
-    active = False
+    mode = Mode.VENDOR
     reason = 'disabled by LIUQIN_FIREFOX_SYSTEM_FFMPEG=0'
     try:
         if os.environ.get('LIUQIN_FIREFOX_SYSTEM_FFMPEG') != '0':
             manifest = json.loads((DATA/'compatibility.json').read_text())
-            packages = subprocess.check_output(
-                ['/usr/bin/rpm', '-q', '--qf', '%{VERSION}-%{RELEASE}\n',
-                 'libavcodec-free', 'libavutil-free'], text=True, timeout=5).splitlines()
-            active, reason = compatible(library, binary/'firefox', manifest, packages)
-        if active:
-            # Check mount/user-namespace permissions before replacing this
-            # process. A denied namespace must not prevent ordinary browsing.
-            probe = command(True, library, binary, [])
-            subprocess.run([*probe[:probe.index('--')+1], '/usr/bin/true'],
+            if ARCH:
+                # Arch ships both system libraries in the same package.
+                name, version = subprocess.check_output(
+                    ['/usr/bin/pacman', '-Q', 'ffmpeg'], text=True, timeout=5).split()
+                if name != 'ffmpeg':
+                    raise ValueError('unexpected FFmpeg package')
+                packages = [version, version]
+            else:
+                packages = subprocess.check_output(
+                    ['/usr/bin/rpm', '-q', '--qf', '%{VERSION}-%{RELEASE}\n',
+                     'libavcodec-free', 'libavutil-free'], text=True, timeout=5).splitlines()
+            mode, reason = compatible(library, binary/'firefox', manifest, packages)
+        if mode != Mode.VENDOR:
+            candidate = command(mode, library, binary, [])
+            probe = candidate[:candidate.index('--')]
+            if mode == Mode.VP9:
+                probe += ['--setenv', 'LD_LIBRARY_PATH', str(LIB), '--', '/usr/bin/python3',
+                          '-I', str(DATA/'check-vp9.py'), str(LIB)]
+            else:
+                probe += ['--', '/usr/bin/true']
+            subprocess.run(probe,
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        active, reason = False, str(error)
+        mode, reason = Mode.VENDOR, str(error)
     if os.environ.get('LIUQIN_FIREFOX_MEDIA_DEBUG') == '1':
-        print('liuqin-firefox: '+('system FFmpeg' if active else 'original media libraries')+
-              '; '+reason, file=sys.stderr, flush=True)
-    argv = command(active, library, binary, sys.argv[1:])
+        print('liuqin-firefox: '+mode.value+'; '+reason, file=sys.stderr, flush=True)
+    argv = command(mode, library, binary, sys.argv[1:])
     os.execv(argv[0], argv)
 
 

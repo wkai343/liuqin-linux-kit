@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Shared Fedora and kernel build graph; no tablet access."""
+"""Shared system and kernel build graph; no tablet access."""
 import fcntl
 import importlib.util
 import json
@@ -36,7 +36,7 @@ def kernel_source_record(data):
 
 class Flow:
     def __init__(self, data, run, *, refresh=False, distribution='fedora'):
-        if distribution != 'fedora':raise ValueError('目标系统只支持 Fedora + Plasma。')
+        if distribution not in ('fedora', 'archlinuxarm'):raise ValueError('不支持的发行版。')
         self.data, self.run = data, run
         self.usb = usb_settings(data)
         self.board_builder=load_module('source_board',PROJECT/'build/scripts/prepare-source-board.py')
@@ -221,9 +221,10 @@ class Flow:
         images=self.resolve(self.data.get('rom_images','inputs/roms/liuqin/OS2.0.6.0.VMYCNXM/images'))
         return dict(official_base=self.source,recipe=self.recipe,rom_images=str(images),usb_device=self.usb,
                     missing_rom_files=[name for name in ('vendor_boot.img','dtbo.img','super.img') if not (images/name).is_file()],
-                    steps=['官方 Fedora '+self.source['release']+' ARM64 基础系统','原厂板级输入',
-                           '自定义内核/模块/boot/更新包','传感器和设备包']+
-                          (['Fedora 官方 plasma-setup 软件包'] if self.recipe['first_boot_setup'] else [])+
+                    steps=['官方 '+('Fedora' if self.distribution == 'fedora' else 'Arch Linux ARM')+' '+self.source['release']+' ARM64 基础系统','原厂板级输入',
+                           '板级内核、模块和 boot','传感器和设备支持']+
+                          ([('Fedora 官方 plasma-setup 软件包' if self.distribution == 'fedora' else
+                             '从 KDE 源码构建 plasma-setup ARM64 软件包')] if self.recipe['first_boot_setup'] else [])+
                           ['Plasma 和自定义软件','配套 boot/rootfs'],
                     output='out/build/from-source/（使用 outputs 查看配套 boot/rootfs）',tablet_access=False)
 
@@ -240,27 +241,37 @@ def execute(data,action,run,*,refresh=False,configure_only=False,export_dir=None
     if action not in ('plan','prepare','check-inputs','kernel','modules','boot','kernel-rpms','rootfs','obs-v4l2','libcamera'):
         raise ValueError('该构建阶段已退役；使用 devbox run build -- --target 选择目标，原生 Rec 独立构建。')
     distribution=json.loads(recipe_path.read_text()).get('distribution')
-    if distribution!='fedora':raise ValueError('目标系统只支持 Fedora + Plasma。')
-    from fedora_flow import FedoraFlow
-    flow=FedoraFlow(data,run,refresh=refresh)
+    if distribution == 'fedora':
+        from fedora_flow import FedoraFlow
+        flow = FedoraFlow(data, run, refresh=refresh)
+    elif distribution == 'archlinuxarm':
+        from archlinuxarm_flow import ArchLinuxArmFlow
+        flow = ArchLinuxArmFlow(data, run, refresh=refresh)
+    else:
+        raise ValueError('不支持的发行版：' + str(distribution))
     data=flow.data
     if action=='plan':print(json.dumps(flow.plan(),ensure_ascii=False,indent=2));return
     if action=='check-inputs':
         flow.board_builder.verify_rom(flow.resolve(data.get('rom_images','inputs/roms/liuqin/OS2.0.6.0.VMYCNXM/images')))
-        flow.fingerprint_image()
+        if distribution == 'fedora':flow.fingerprint_image()
         print('PASS：官方系统配置和原厂 ROM 镜像输入有效。');return
     root=PROJECT/'out/build/from-source';root.mkdir(parents=True,exist_ok=True)
     with (root/'lock').open('a') as owner:
         fcntl.flock(owner,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if action in ('prepare','boot','kernel-rpms','rootfs'):
             # Check model-specific input availability before downloads or compilation.
-            if action in ('prepare','rootfs'):
+            if distribution == 'fedora' and action in ('prepare','rootfs'):
                 flow.fingerprint_image()
             flow.board()
         if action=='prepare':
             flow.tools();flow.kernel_source()
-            flow.target_base();flow.stats_archive();flow.ffmpeg_archive();flow.libcamera_archive();flow.kamoso_archive()
-            flow.pipewire_libcamera_archive()
+            flow.target_base()
+            if distribution == 'fedora':
+                flow.stats_archive();flow.ffmpeg_archive();flow.libcamera_archive();flow.kamoso_archive()
+                flow.pipewire_libcamera_archive()
+            elif flow.recipe['first_boot_setup'] or 'plasma-setup' in flow.recipe['packages']:
+                from arch_plasma_setup import archive
+                archive()
             return
         if action=='kernel' and configure_only:
             source,commit=flow.kernel_source()
@@ -278,10 +289,17 @@ def execute(data,action,run,*,refresh=False,configure_only=False,export_dir=None
             run(argv,env={'NIX_HARDENING_ENABLE_aarch64_unknown_linux_musl':''})
             print('内核配置预览：'+str(out/'.config'));return
         methods={'kernel':flow.kernel,'modules':flow.modules,'boot':flow.boot,
-                 'kernel-rpms':flow.kernel_rpms,'rootfs':flow.rootfs,
+                 'kernel-rpms':lambda:flow.kernel_rpms(),'rootfs':flow.rootfs,
                  'libcamera':lambda:flow.libcamera_rpms(force=True),
                  'obs-v4l2':lambda:flow.obs_v4l2_rpm(force=True)}
         if action not in methods:raise ValueError('官方系统工作流不支持此阶段：'+action)
+        if distribution == 'archlinuxarm':
+            from arch_packages import bundles
+            methods['kernel-rpms'] = flow.kernel_packages
+            def packages(group):
+                return bundles(flow, flow.runtime()/'root.tar.gz', [group])[group]
+            methods['libcamera'] = lambda:packages('libcamera')
+            methods['obs-v4l2'] = lambda:packages('obs-studio-plugin-liuqin-v4l2')
         result=methods[action]()
         if result is not None:print('阶段产物：'+str(result),flush=True)
         if export_dir is not None:

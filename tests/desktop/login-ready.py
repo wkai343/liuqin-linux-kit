@@ -71,6 +71,32 @@ class LoginReadyTests(unittest.TestCase):
         with self.assertRaisesRegex(gate.NotReady, 'touchscreen'):
             gate.required_devices()
 
+    def test_cold_dsi_cache_is_probed_once_and_result_is_checked(self):
+        panel = self.sys / 'class/drm/card2-DSI-1'
+        (panel / 'status').write_text('unknown')
+        (panel / 'modes').write_text('')
+        probed = set()
+        with patch.object(Path, 'write_text', autospec=True) as write:
+            for _ in range(2):
+                with self.assertRaisesRegex(gate.NotReady, 'unknown'):
+                    gate.required_devices(probed)
+            write.assert_called_once_with(panel / 'status', 'detect\n')
+        (panel / 'status').write_text('connected')
+        with self.assertRaisesRegex(gate.NotReady, 'DSI'):
+            gate.required_devices(probed)
+        (panel / 'modes').write_text('1800x2880\n')
+        self.assertIn(panel, gate.required_devices(probed))
+
+    def test_connected_panel_with_empty_mode_cache_is_reprobed(self):
+        panel = self.sys / 'class/drm/card2-DSI-1'
+        (panel / 'modes').write_text('')
+        write_text = Path.write_text
+        def detect(path, value):
+            self.assertEqual((path, value), (panel / 'status', 'detect\n'))
+            write_text(panel / 'modes', '1800x2880\n')
+        with patch.object(Path, 'write_text', detect):
+            self.assertIn(panel, gate.required_devices(set()))
+
     def test_rejects_disconnected_display_and_mismatched_character_device(self):
         self.put('class/drm/card2-DSI-1/status', 'disconnected')
         with self.assertRaisesRegex(gate.NotReady, 'DSI'):

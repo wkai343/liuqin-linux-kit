@@ -6,6 +6,10 @@
 #include <sys/mount.h>
 #include <unistd.h>
 
+#ifndef PLYMOUTH_LIBDIR
+#define PLYMOUTH_LIBDIR "lib64"
+#endif
+
 /* Give only this direct child a read-only FB renderer view. Never move or
  * replace the native renderer files in the parent's initramfs namespace. */
 int main(int argc,char **argv) {
@@ -15,7 +19,7 @@ int main(int argc,char **argv) {
     if(mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL)) {
         perror("firmware renderer private propagation");return 4;
     }
-    const char *target[]={"/usr/lib64/plymouth/renderers","/lib64/plymouth/renderers"};
+    const char *target[]={"/usr/" PLYMOUTH_LIBDIR "/plymouth/renderers","/" PLYMOUTH_LIBDIR "/plymouth/renderers"};
     for(unsigned int i=0;i<2;i++) {
         if(mount("/usr/lib/liuqin-firmware-renderers",target[i],NULL,MS_BIND,NULL) ||
            mount(NULL,target[i],NULL,MS_BIND|MS_REMOUNT|MS_RDONLY|MS_NOSUID|MS_NODEV,NULL)) {

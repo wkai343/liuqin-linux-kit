@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+pkgname=plasma-setup
+pkgver=6.8.3
+pkgrel=1
+pkgdesc="KDE Plasma first-run setup wizard"
+arch=(aarch64)
+url="https://invent.kde.org/plasma/plasma-setup"
+license=(BSD-2-Clause CC0-1.0 GPL-2.0-or-later GPL-3.0-or-later LGPL-2.0-or-later
+         LGPL-2.1-only LGPL-2.1-or-later LGPL-3.0-only LicenseRef-KDE-Accepted-LGPL)
+depends=(glibc gcc-libs qt6-base qt6-declarative qt6-svg kauth kcoreaddons ki18n kpackage
+         kconfig libkscreen kirigami kirigami-addons kitemmodels plasma-workspace
+         plasma-desktop plasma-nm polkit shadow systemd)
+makedepends=(cmake extra-cmake-modules ninja qt6-tools)
+backup=(etc/xdg/plasmasetuprc)
+source=("https://download.kde.org/stable/plasma/$pkgver/$pkgname-$pkgver.tar.xz")
+sha256sums=('12c3562051fe099521b47f408633c649c8d96cc726f1629a81129ec12f895657')
+
+build() {
+    cmake -S "$pkgname-$pkgver" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBEXECDIR=lib -DKDE_INSTALL_SYSCONFDIR=/etc \
+        -DBUILD_TESTING=OFF
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 "$srcdir/$pkgname-$pkgver"/LICENSES/*.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+}

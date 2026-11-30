@@ -79,7 +79,7 @@ runtime PM 引用、设定链路频率或启钟失败时返回错误。链路未
 
 ### 开关机画面
 
-Fedora 图形启动先使用固件帧缓冲，再交给原生 DRM；接管仍需短暂熄屏、复位面板。
+Fedora 和 Arch Linux ARM 的默认 Plasma 配方先在固件帧缓冲上显示 Plymouth 动画，再交给原生 DRM。接管时面板会短暂熄屏并复位。
 开机动画按保留的小米标识确定方向，识别失败时横屏；关机使用最后一次有效 Wayland 内屏方向，缺失时回退到开机方向或横屏。
 动画不通过重力传感器实时旋转，Fastboot 临时启动的黑帧也不能代替普通启动验收。
 
@@ -90,8 +90,10 @@ Fedora 图形启动先使用固件帧缓冲，再交给原生 DRM；接管仍需
 
 [liuqin-login-ready](../device/rootfs-overlay/usr/libexec/liuqin-login-ready)只等待内屏 DRM、
 同一设备的渲染节点、触摸、电源键和背光完成 udev 初始化，代替全局 udev 等待。
-它核对机型、字符设备号、内屏连接状态和模式；必要设备缺失或检查失败时阻止登录启动，
-等待上限为 8 秒。存储保护、logind 和 Plymouth 交接顺序保持不变。
+它核对机型、字符设备号、内屏连接状态和显示模式，等待上限为 8 秒。
+没有 Plymouth 等程序提前探测内屏时，DRM 的模式列表可能为空。内屏状态为
+`unknown`，或已连接但模式列表为空时，脚本向该 DSI 接口的 `status` 写入一次
+`detect`。重新读取到 `connected` 和可用模式，且其余设备检查通过后，才启动登录管理器。
 
 PowerDevil 设置 `POWERDEVIL_NO_DDCUTIL=1`，省去内屏不使用的 DDC/I²C 探测；
 原生背光、电池与电源管理保留，外接显示器的 DDC 亮度控制随之停用。

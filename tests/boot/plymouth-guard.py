@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Exercise bounded splash IPC, daemon ownership and root-stage ordering."""
-import ast
 import importlib.util
 import os
 from pathlib import Path
@@ -103,11 +102,9 @@ class GuardTests(unittest.TestCase):
                          (False,[]))
 
     def test_installed_payload_and_service_ordering(self):
-        tree=ast.parse((PROJECT/'build/scripts/build-fedora-root.py').read_text())
-        function=next(x for x in tree.body if isinstance(x,ast.FunctionDef) and x.name=='boot_splash_files')
-        namespace={'PROJECT':PROJECT}
-        exec(compile(ast.Module(body=[function],type_ignores=[]),'<splash-files>','exec'),namespace)
-        files=namespace['boot_splash_files']()
+        sys.path.insert(0, str(PROJECT/'build/lib'))
+        from splash_assets import boot_splash_files
+        files=boot_splash_files()
         self.assertEqual(files['usr/libexec/liuqin-plymouth-guard'],(PROJECT/'device/boot/splash/plymouth-guard.py').read_text())
         start=files['etc/systemd/system/plymouth-start.service.d/10-liuqin.conf']
         readwrite=files['etc/systemd/system/plymouth-read-write.service.d/10-liuqin.conf']

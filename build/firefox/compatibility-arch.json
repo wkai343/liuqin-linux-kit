@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "ffmpeg_release": "2:9.1-2.1",
+  "firefox": [
+    {
+      "package": "firefox-161.0-1-aarch64",
+      "identity": {
+        "elf": {
+          "firefox": "98b1336075f71b4a706a3f22c81ce76190948def",
+          "libxul.so": "3f4fdedf469e67d6b83d7564b9790bfc1d7e304d",
+          "libmozavcodec.so": "0629e9ca564bf3ac2f7cfeb1969258bda7e689e5",
+          "libmozavutil.so": "3d4ac44fd73c0736a977cc39a7a833bfe2bc36a1"
+        },
+        "launcher_sha256": "5ce9d83d6a225f387c30b19ecf61bb23afb3087e6ca93fe53de75773c08d456a"
+      }
+    }
+  ]
+}

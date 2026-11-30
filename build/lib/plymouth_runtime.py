@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Collect an independent ARM64 Plymouth runtime using Fedora's own helper.
+"""Collect the target distribution's ARM64 Plymouth runtime.
 
 Run inside the ARM64 build root, after installing Plymouth and its spinner theme.
 The exported files contain no device data, root account data or kernel modules.
@@ -52,8 +52,9 @@ def permitted(path):
            'usr/share/xml/fontconfig/fonts.dtd'}
     prefixes=('etc/plymouth/','etc/fonts/','usr/share/plymouth/','usr/share/fonts/',
               'usr/share/fontconfig/','usr/share/pixmaps/','usr/share/licenses/',
-              'usr/share/X11/','usr/lib64/','lib64/','usr/lib/plymouth/')
+              'usr/share/X11/','usr/share/xkeyboard-config-2/','usr/lib64/','lib64/','usr/lib/plymouth/')
     return (path in exact or path.startswith(prefixes) or
+            bool(re.fullmatch(r'usr/lib/[\w.+-]+\.so(?:\.[\w.+-]+)*',path)) or
             bool(re.fullmatch(r'usr/lib/systemd/libsystemd-shared-[A-Za-z0-9.+_-]+\.so',path)))
 
 
@@ -85,16 +86,43 @@ def materialize(raw, output):
     return records,owners
 
 
-def collect(output, themes_dir=Path('/usr/share/plymouth/themes')):
-    output=Path(output)
-    if output.exists():raise ValueError('runtime output already exists')
-    output.mkdir(parents=True)
-    raw=output/'raw';raw.mkdir()
+def populate_arch(raw, env):
+    # Arch's mkinitcpio hook selects plugins and theme data explicitly. The
+    # native dynamic loader also resolves private RUNPATHs (notably systemd).
+    loader = '/lib/ld-linux-aarch64.so.1'
+    lib = '/usr/lib/plymouth/'
+    programs = ['/usr/bin/plymouth', '/usr/bin/plymouthd', '/usr/bin/udevadm', '/usr/bin/fc-match',
+                '/usr/lib/systemd/systemd-udevd', '/usr/lib/libkmod.so.2', lib+'plymouthd-fd-escrow']
+    programs.extend(lib+plugin+'.so' for plugin in
+                    ('text', 'details', 'two-step', 'script', 'label-freetype', 'renderers/drm', 'renderers/frame-buffer'))
+    paths = set(programs) | {loader, '/usr/lib/os-release', '/usr/share/plymouth/plymouthd.defaults'}
+    for program in programs:
+        output = subprocess.check_output([loader, '--list', program], env=env, text=True)
+        for line in output.splitlines():
+            if '=>' in line:
+                name = line.split('=>', 1)[1].strip().split()[0]
+                dependency = Path(name)
+                if not dependency.is_absolute():
+                    raise ValueError('unresolved Arch Plymouth dependency: '+line)
+                paths.add(str(dependency.parent.resolve()/dependency.name))
+    for font in ('Sans', 'Monospace', 'Monospace:style=Bold'):
+        name = subprocess.check_output(['fc-match', '-f', '%{file}', font], env=env, text=True)
+        if not name.startswith('/usr/share/fonts/'):
+            raise ValueError('missing Arch Plymouth font: '+font)
+        paths.add(name)
+    for name in sorted(paths):
+        destination = raw/name.lstrip('/')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(name, destination)
+    for directory in ('usr/share/plymouth/themes/spinner', 'usr/share/plymouth/themes/text',
+                      'usr/share/plymouth/themes/details', 'usr/share/xkeyboard-config-2', 'usr/share/X11/locale'):
+        shutil.copytree('/'+directory, raw/directory)
+
+
+def populate_fedora(raw, env):
     helper=next((p for p in (Path('/usr/lib/plymouth/plymouth-populate-initrd'),
                             Path('/usr/libexec/plymouth/plymouth-populate-initrd')) if p.is_file()),None)
     if helper is None:raise ValueError('Fedora Plymouth population helper is missing')
-    env=dict(os.environ,LC_ALL='C',PLYMOUTH_THEME_NAME='spinner',SYSTEMD_UNIT_DIR='/nonexistent',
-             HOME='/nonexistent',XDG_CONFIG_HOME='/nonexistent',XDG_DATA_HOME='/nonexistent')
     subprocess.run([str(helper),'-t',str(raw)],env=env,check=True)
     subprocess.run(['/usr/lib/dracut/dracut-install','-D',str(raw),'-l','-a',
                     '/usr/bin/udevadm','/usr/lib/systemd/systemd-udevd',
@@ -102,6 +130,21 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes')):
                     # does not pull it into the initramfs. Include its closure.
                     '/usr/lib64/libkmod.so.2',
                     '/usr/lib64/plymouth/script.so','/usr/bin/fc-match'],env=env,check=True)
+
+
+def collect(output, themes_dir=Path('/usr/share/plymouth/themes'), distribution='fedora'):
+    output=Path(output)
+    if output.exists():raise ValueError('runtime output already exists')
+    output.mkdir(parents=True)
+    raw=output/'raw';raw.mkdir()
+    env=dict(os.environ,LC_ALL='C',PLYMOUTH_THEME_NAME='spinner',SYSTEMD_UNIT_DIR='/nonexistent',
+             HOME='/nonexistent',XDG_CONFIG_HOME='/nonexistent',XDG_DATA_HOME='/nonexistent')
+    if distribution == 'archlinuxarm':
+        populate_arch(raw, env)
+        libdir = 'usr/lib'
+    else:
+        populate_fedora(raw, env)
+        libdir = 'usr/lib64'
     # The official script plugin supplies image/text rendering; include its
     # font configuration as well as the four generated project themes.
     for directory in ('etc/fonts','usr/share/fontconfig'):
@@ -131,9 +174,16 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes')):
     target=normalized/'etc/udev/rules.d/70-liuqin-splash.rules';target.parent.mkdir(parents=True,exist_ok=True)
     target.write_bytes(data);target.chmod(0o644)
     records[str(target.relative_to(normalized))]={'sha256':hashlib.sha256(data).hexdigest(),'mode':0o644,'size':len(data)}
-    query=subprocess.run(['rpm','-qf','--qf','%{NAME}\n',*sorted(sources)],env=env,text=True,capture_output=True)
-    packages=sorted({line for line in query.stdout.splitlines() if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9+_.-]*',line)})
-    metadata=subprocess.check_output(['rpm','-q','--qf','%{NEVRA}\t%{SOURCERPM}\n',*packages],env=env,text=True)
+    if distribution == 'archlinuxarm':
+        owned = sorted({str(Path(name).resolve()) for name in sources if Path(name).is_file()
+                        and not name.startswith('/usr/share/plymouth/themes/liuqin-rotate-')
+                        and name != '/etc/plymouth/plymouthd.conf'})
+        packages = sorted(set(subprocess.check_output(['pacman', '-Qqo', *owned], env=env, text=True).splitlines()))
+        metadata = subprocess.check_output(['pacman', '-Q', *packages], env=env, text=True)
+    else:
+        query=subprocess.run(['rpm','-qf','--qf','%{NAME}\n',*sorted(sources)],env=env,text=True,capture_output=True)
+        packages=sorted({line for line in query.stdout.splitlines() if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9+_.-]*',line)})
+        metadata=subprocess.check_output(['rpm','-q','--qf','%{NEVRA}\t%{SOURCERPM}\n',*packages],env=env,text=True)
     # Retain licenses next to the runtime's package provenance.
     for package in packages:
         for directory in sorted(Path('/usr/share/licenses').glob(package+'*')):
@@ -145,10 +195,10 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes')):
                 records[name]={'sha256':hashlib.sha256(content).hexdigest(),'mode':0o644,'size':len(content)}
     required=['usr/bin/plymouth','usr/bin/plymouthd','usr/bin/udevadm',
               'usr/lib/systemd/systemd-udevd','etc/plymouth/plymouthd.conf',
-              'usr/lib64/libkmod.so.2',
+              libdir+'/libkmod.so.2',
               'usr/share/plymouth/themes/spinner/spinner.plymouth',
-              'usr/lib64/plymouth/script.so','usr/bin/fc-match',
-              'usr/lib64/plymouth/renderers/frame-buffer.so']
+              libdir+'/plymouth/script.so','usr/bin/fc-match',
+              libdir+'/plymouth/renderers/frame-buffer.so']
     for name in required:
         if name not in records:raise ValueError('required runtime file is missing: '+name)
     if not any(name.endswith('/renderers/drm.so') for name in records):
@@ -170,4 +220,5 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes')):
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--themes-dir',type=Path,default=Path('/usr/share/plymouth/themes'))
-    args=parser.parse_args();collect(args.out,args.themes_dir)
+    parser.add_argument('--distribution', choices=('fedora','archlinuxarm'), default='fedora')
+    args=parser.parse_args();collect(args.out,args.themes_dir,args.distribution)
