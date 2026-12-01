@@ -288,7 +288,7 @@ Fedora 桌面安装推荐依赖，`remove` 清单阻止相应弱依赖引入并�
 ### 首次设置与输入法
 
 - `first_boot_setup: true`：不预置普通用户或密码，也不生成 `out/login/` 凭据。开机由 Plasma Setup 设置语言、网络、时区、设备名和账号，完成标记为 `/etc/plasma-setup-done`，不要在已有系统上删除此标记重做初始化。
-- `first_boot_setup: false`：填写 `user`，可选 `hostname`、`password_file`。密码文件须为权限 0600 的单行文件；省略时生成随机密码，存入对应桌面构建缓存的 `assembled/login.txt`，权限为 0600。
+- 使用 `first_boot_setup: false` 时填写 `user`，可选填 `hostname`。默认生成 8 位随机密码，使用小写字母和数字，跳过易混淆的 `i`、`l`、`o`、`0`、`1`。要指定密码，可将 `password_file` 指向权限为 0600 的单行文件。登录凭据保存在本次构建的 `login.txt` 中，权限为 0600。
 - 首次设置期间合盖只熄屏，开盖可继续向导。进入新账号后，合盖默认锁屏并熄屏，用户可在电源设置中调整。
 - 三个默认 Plasma 配方均使用 Plasma 屏幕键盘，并预装 Fcitx5。Fedora 移除重复的 IBus/Maliit 主程序，勿用 `langpacks-zh_CN` 元包重新引入 IBus 拼音。以下 Fcitx5 设置适用于安装了相应输入法包的配方。
 - Wayland 可在“系统设置 → 键盘 → 虚拟键盘”切换 Plasma 键盘与 Fcitx 5；后者是输入框架启动器，不提供屏幕按键。两者不能同时占用 KWin 输入法接口。

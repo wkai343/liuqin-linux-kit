@@ -203,7 +203,9 @@ def configure_account(root, data, output, admin_group='wheel'):
             raise ValueError('密码文件必须是仅拥有者可访问的普通文件。')
         password=path.read_text().rstrip('\n')
         if '\n' in password or ':' in password or len(password)<8: raise ValueError('密码文件需要至少 8 字符的单行密码。')
-    else: password=secrets.token_urlsafe(18)
+    else:
+        alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
+        password = ''.join(secrets.choice(alphabet) for _ in range(8))
     chroot(root,['chpasswd'],input=(user+':'+password+'\n').encode())
     credentials=output/'login.txt'
     fd=os.open(credentials,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)

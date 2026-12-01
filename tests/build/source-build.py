@@ -426,6 +426,19 @@ class SourceTests(unittest.TestCase):
         path.write_text(json.dumps(data));self.assertFalse(root_builder.recipe(path)['first_boot_setup'])
 
 
+    def test_generated_login_password_is_short_and_easy_to_type(self):
+        with patch.object(root_builder, 'chroot') as chroot:
+            root_builder.configure_account(self.root, {'user': 'pad'}, self.root)
+
+        credentials = self.root / 'login.txt'
+        user_line, password_line = credentials.read_text().splitlines()
+        self.assertEqual(user_line, 'user=pad')
+        self.assertRegex(password_line, r'^password=[a-hjkmnp-z2-9]{8}$')
+        password = password_line.removeprefix('password=')
+        chroot.assert_any_call(self.root, ['chpasswd'], input=f'pad:{password}\n'.encode())
+        self.assertEqual(credentials.stat().st_mode & 0o777, 0o600)
+
+
     def test_overlay_cannot_traverse_existing_symlink_parent_or_runtime_directory(self):
         target=self.root/'target';target.mkdir();source=self.root/'overlay';source.mkdir()
         (target/'etc').symlink_to('/etc');(source/'etc').mkdir();(source/'etc/file').write_bytes(b'config')
