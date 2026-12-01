@@ -27,14 +27,14 @@ def sources(info):
             for name, item in info['files'].items()}
 
 
-def payload(destination, info, files):
+def payload(destination, info, files, *, libdir=LIBDIR):
     # Check every artifact before creating a payload, including the matching
     # source archive and pkg-config template supplied by the upstream release.
     for name, item in info['files'].items():
         path = Path(files[name])
         if path.is_symlink() or sha(path) != item['sha256']:
             raise ValueError('Mesa libclc 文件校验失败：'+name)
-    libs = destination/LIBDIR
+    libs = destination/libdir
     libs.mkdir(parents=True)
     for name in SPIRV:
         data = Path(files[name]).read_bytes()
@@ -47,7 +47,7 @@ def payload(destination, info, files):
     lines = template.splitlines()
     if sum(line.startswith('libexecdir=') for line in lines) != 1:
         raise ValueError('Mesa libclc pkg-config 模板缺少唯一的库目录。')
-    pc.write_text('\n'.join('libexecdir=/'+LIBDIR if line.startswith('libexecdir=') else line
+    pc.write_text('\n'.join('libexecdir=/'+libdir if line.startswith('libexecdir=') else line
                             for line in lines)+'\n')
     docs = destination/'usr/share/licenses'/info['package_name']
     docs.mkdir(parents=True)

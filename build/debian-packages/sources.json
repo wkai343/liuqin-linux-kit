@@ -1,0 +1,50 @@
+{
+  "ffmpeg": {
+    "version": "7:9.0.2-6",
+    "directory": "pool/main/f/ffmpeg",
+    "files": {
+      "ffmpeg_9.0.2-6.dsc": "bb9ce0f61de113ccc943336c259f5966e03ced5ff7df7b92889408d41a25ea04",
+      "ffmpeg_9.0.2.orig.tar.xz": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+      "ffmpeg_9.0.2.orig.tar.xz.asc": "d617fd94ea354dadd2a8bb16243d37c44e1e9729b06b6ad58fe30bfb0fa943f2",
+      "ffmpeg_9.0.2-6.debian.tar.xz": "21d06d3d17cd24a77b796565f62377b34cb5a6b9871ccc50affaa3ebec0f0c03"
+    }
+  },
+  "libcamera": {
+    "version": "0.7.2-1",
+    "directory": "pool/main/libc/libcamera",
+    "files": {
+      "libcamera_0.7.2-1.dsc": "b162125bb8d26641b3b71ed32d344a06ae7fb4e732043db7a081615ffd039983",
+      "libcamera_0.7.2.orig.tar.gz": "e27f5670fe9443eebc8e2f24235cd20b533324ef481a3684d34c78f1c3a12afb",
+      "libcamera_0.7.2-1.debian.tar.xz": "437475ac9a4266ce481430a6d7868fa3c94f2e3107729713b3df4fa10c1b0d7e"
+    }
+  },
+  "kamoso": {
+    "version": "26.04.0-1",
+    "directory": "pool/main/k/kamoso",
+    "files": {
+      "kamoso_26.04.0-1.dsc": "f44eba6d73ddda91631f7439748b515c2599da3ec1f50dbe6e342f85f01ea0c3",
+      "kamoso_26.04.0.orig.tar.xz": "3fef5054c3b972a3c59fbf4e204a6e7c3ea83818ba4941385c6239d23f3a1965",
+      "kamoso_26.04.0.orig.tar.xz.asc": "d765fc4eed35e34f247998ae9ebea535ab7ff247c3eb05b162228255fa82b9e1",
+      "kamoso_26.04.0-1.debian.tar.xz": "84a6392d1de49a24815e74c3f2c34e9a1800da07625d29bfa89fa52ff2d29812"
+    }
+  },
+  "ksystemstats": {
+    "version": "6.7.4-1",
+    "directory": "pool/main/k/ksystemstats",
+    "files": {
+      "ksystemstats_6.7.4-1.dsc": "3a3b4b5b6c505c314a7a566a40f8e4ecdd325a3b2e22459a2c7530f42d26e655",
+      "ksystemstats_6.7.4.orig.tar.xz": "919f2436ff8da8ff6ea7d2c007bdaf6bcd8a2f096d0544ba450124ffac56dc94",
+      "ksystemstats_6.7.4.orig.tar.xz.asc": "6a3facb105374845977934d4c0b3dd1cfe3d7b72e6e5469d995f51a80023d27f",
+      "ksystemstats_6.7.4-1.debian.tar.xz": "4025c9c168b32c17544552430ddbd9574d2eb6b138e5110ee5bfc15512087892"
+    }
+  },
+  "pipewire": {
+    "version": "1.6.11-2",
+    "directory": "pool/main/p/pipewire",
+    "files": {
+      "pipewire_1.6.11-2.dsc": "3d5b9733e1425e63db7ca67abc9a332e3c2778f24913b8632b16d0989caa6a19",
+      "pipewire_1.6.11.orig.tar.gz": "e7efc0d64e850daac1a0069a4aabfcb9a147af0cf0ab985a652983da16062339",
+      "pipewire_1.6.11-2.debian.tar.xz": "ef9e3c6430ac4a39cbbbd44c857714a495ef35efdf14039f0ee70dfedd716a27"
+    }
+  }
+}

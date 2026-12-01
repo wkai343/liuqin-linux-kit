@@ -10,6 +10,7 @@ import ctypes as C
 import json
 import os
 from pathlib import Path
+import sysconfig
 import time
 
 
@@ -57,8 +58,12 @@ def main():
     output_dir = args.output.resolve()
     output_dir.mkdir(parents=True, exist_ok=False)
     prefix = args.prefix.resolve()
-    libobs = next((directory/name for directory in (prefix/'lib64', prefix/'lib')
-                   for name in ('libobs.so', 'libobs.so.33', 'libobs.so.30') if (directory/name).is_file()), None)
+    directories = [prefix/'lib64', prefix/'lib']
+    if multiarch := sysconfig.get_config_var('MULTIARCH'):
+        directories.append(prefix/'lib'/multiarch)
+    libobs = next((directory/name for directory in directories
+                   for name in ('libobs.so', 'libobs.so.33', 'libobs.so.30', 'libobs.so.0')
+                   if (directory/name).is_file()), None)
     if libobs is None:
         parser.error('the OBS shared library is missing from the installation prefix')
     libdir = libobs.parent
@@ -84,7 +89,10 @@ def main():
         str(output_dir/'config').encode(), None)
     fn('obs_add_data_path', None, text)(os.fsencode(data_root/'libobs'))
     assert fn('obs_reset_audio', C.c_bool, C.POINTER(AudioInfo))(C.byref(AudioInfo(48000, 2)))
-    video = VideoInfo(os.fsencode(libdir/'libobs-opengl.so'), args.fps_num, args.fps_den, args.width, args.height,
+    opengl = libdir/'libobs-opengl.so'
+    if not opengl.is_file():
+        opengl = libdir/'libobs-opengl.so.0'
+    video = VideoInfo(os.fsencode(opengl), args.fps_num, args.fps_den, args.width, args.height,
         args.width, args.height, 2, 0, True, 2, 1, 2)
     assert fn('obs_reset_video', C.c_int, C.POINTER(VideoInfo))(C.byref(video)) == 0
     modules = [(str(libdir/core/(name+'.so')), str(data_root/core/name))

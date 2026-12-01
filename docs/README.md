@@ -9,7 +9,7 @@
 | 安装 Android、Linux 或组合 | [安装助手](INSTALLER-GUI.md) |
 | 备份、写入范围与恢复 | [安装要求与恢复](FLASHING.md) |
 | ROM 格式和安装预览 | [Android ROM 安装](FULL-ROM-FLASH.md) |
-| 构建、内核配置和发行版适配 | [构建指南](BUILD.md) |
+| 构建、内核配置和发行版适配 | [构建指南](BUILD.md) · [Arch Linux ARM](BUILD.md#构建-arch-linux-arm) · [Debian testing](BUILD.md#构建-debian-testing) |
 | 内核升级与回退 | [内核更新](KERNEL-UPDATES.md) |
 | 内核实现、验证范围与待解决项 | [内核适配总清单](HARDWARE.md) |
 

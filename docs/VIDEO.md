@@ -126,6 +126,8 @@ H.264/H.265 的 MP4 输入同样逐帧一致；两种编码的完整帧数与画
 mpv 在禁用软件回退、使用空视频输出的条件下，三种格式均报告 V4L2 硬解并正常到达 EOF。
 显示输出及浏览器的单独验证范围见下方应用表；所有 profile、长片和网络流仍未覆盖。
 
+Debian testing 的原版 FFmpeg `7:9.0.2-6` 可通过 Iris 解码 H.264、HEVC 和 VP9，但在平板上编码 1280×720 的 H.264、HEVC 测试素材时输出为零字节。板级配方修补编码路径并用 APT 优先保留配套运行库。验证这组包时，用 H.264、HEVC 和 VP9 素材核对解码帧数及像素摘要，再分别用 H.264 和 HEVC 编码，检查封装文件中可解码的帧数。只枚举到 V4L2 编码器不能证明录像完整。[Debian 软件包及更新方法](BUILD.md#构建-debian-testing)
+
 配方同时修复两条用户态路径：解码时读取驱动的只读可见区域，避免把 H.265 的
 736 行存储高度当成 720 行显示高度；编码后及时归还硬件输出缓冲区，避免异步封装器
 保留压缩包引用时触发提前结束、少尾帧。编码输出因此增加一次压缩码流复制，
@@ -192,6 +194,8 @@ H.264/H.265 的有效 MP4 短片已同时检查 60 帧像素摘要及 PTS，与�
 | Qt 6.11 GStreamer 后端 | 自动 V4L2 硬解 | 自动 V4L2 硬解 | 默认仍可能上传图像；下述启动入口允许 DMA-BUF 协商 |
 
 Arch Linux ARM Firefox 161 的发行版入口可直接使用 Iris 解码 H.264 和 HEVC。VP9 默认交给内置 FFVPX，以软件解码。核对 VP9 时应从 Plasma 菜单正常启动，检查 RDD 进程实际使用的 `vp9_v4l2m2m`、硬件加速标记和输出帧数。[Firefox 入口与兼容名单](../build/firefox/README.md)
+
+Debian 的 Firefox ESR 继续由 APT 更新。内置 FFVPX 缺少软件 VP9 解码器时，ESR 可以直接选择板级系统 FFmpeg。升级后完全退出浏览器，从 Plasma 菜单重新播放并重播 VP9 素材，用 RDD 日志核对 `vp9_v4l2m2m` 和实际出帧。[启动器调试方法](../build/firefox/README.md#更新与回退)
 
 默认镜像为 mpv 和 Haruna 安装系统级偏好，不覆盖已有配置或用户显式设置。
 mpv 的 `auto` 安全列表未包含 `v4l2m2m`，因此需要先列出它，再保留普通自动回退。
@@ -264,7 +268,7 @@ H.264 / H.265 的 Iris 硬编选项，不替换 OBS、libobs 或官方插件，�
 使用本项目修复版系统 FFmpeg，支持 8-bit NV12/SDR、VBR 目标码率和关键帧间隔。
 入口是「输出 → 高级 → 录像 → 标准」，编码器名称含 `V4L2 / Iris`。
 
-Arch Linux ARM 镜像预装同一独立插件，可配合另行安装的原生 OBS 33.0.3 使用。仅启用 OBS 自带模块时，标准录像缺少 Iris 编码器；
+Arch Linux ARM 和 Debian 的默认镜像均预装独立插件，OBS 主程序由用户另装。Arch 插件对应原生 OBS 33，Debian 插件对应原生 OBS 32。仅启用 OBS 自带模块时，标准录像缺少 Iris 编码器；
 自定义 FFmpeg 输出的 Matroska 写头与停录后的尾帧都需要单独核对。
 验证插件时应分别录制 H.264、HEVC 的 MKV 和 MP4，用 `ffprobe -count_frames` 检查文件中可解码的帧数。[录像短测](../tests/video/obs-v4l2-record.py)
 

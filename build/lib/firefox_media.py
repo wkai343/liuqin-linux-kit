@@ -40,31 +40,35 @@ def build_filter(output):
 def install(root):
     root = Path(root)
     arch = (root/'etc/arch-release').is_file()
-    lib = 'usr/lib' if arch else 'usr/lib64'
+    debian = (root/'usr/lib/firefox-esr/firefox-esr').is_file()
+    lib = 'usr/lib/aarch64-linux-gnu' if debian else ('usr/lib' if arch else 'usr/lib64')
+    browser = root/'usr/lib/firefox-esr' if debian else root/lib/'firefox'
+    compatibility = 'compatibility-debian.json' if debian else ('compatibility-arch.json' if arch else 'compatibility.json')
     if not all((root/name).is_file() for name in
                ('usr/bin/firefox', 'usr/bin/bwrap', lib+'/libavcodec.so.63', lib+'/libavutil.so.61')):
         return False
     files = (
         ('liuqin-firefox', 'usr/local/libexec/liuqin-firefox', 0o755),
         ('check-vp9.py', 'usr/local/share/liuqin-firefox/check-vp9.py', 0o644),
-        ('compatibility-arch.json' if arch else 'compatibility.json', 'usr/local/share/liuqin-firefox/compatibility.json', 0o644),
+        (compatibility, 'usr/local/share/liuqin-firefox/compatibility.json', 0o644),
         ('README.md', 'usr/local/share/liuqin-firefox/README.md', 0o644),
     )
     entries = ('usr/local/bin/firefox', 'usr/local/bin/liuqin-firefox')
     # An overlay may deliberately supply another launcher. Do not replace it.
     targets = [root/name for _, name, _ in files] + [root/name for name in entries]
     filter_file = root/'usr/local/share/liuqin-firefox/vp9-filter.so'
-    original_mount = root/lib/'firefox/liuqin-ffvpx.so'
+    original_mount = browser/'liuqin-ffvpx.so'
     targets.extend((filter_file, original_mount))
     if any(path.exists() or path.is_symlink() for path in targets):
         return False
-    vendor_entry = root/'usr/share/applications/firefox.desktop'
-    local_entry = root/'usr/local/share/applications/firefox.desktop'
+    entry = 'firefox-esr.desktop' if debian else 'firefox.desktop'
+    vendor_entry = root/'usr/share/applications'/entry
+    local_entry = root/'usr/local/share/applications'/entry
     desktop = None
-    if arch and vendor_entry.is_file() and not (local_entry.exists() or local_entry.is_symlink()):
+    if (arch or debian) and vendor_entry.is_file() and not (local_entry.exists() or local_entry.is_symlink()):
         # Arch's Plasma menu, URL handlers and actions use an absolute Exec path.
         contents = vendor_entry.read_text()
-        desktop, changed = re.subn(r'^Exec=/(?:usr/lib/firefox/firefox|usr/bin/firefox)(?=\s|$)',
+        desktop, changed = re.subn(r'^Exec=/(?:usr/lib/firefox/firefox|usr/bin/firefox|usr/lib/firefox-esr/firefox-esr|usr/bin/firefox-esr)(?=\s|$)',
                                    'Exec=/usr/local/bin/firefox', contents, flags=re.MULTILINE)
         if changed:
             if not re.search(r'^TryExec=', desktop, re.MULTILINE):

@@ -2,6 +2,7 @@
 """Shared target rootfs assembly helpers (no distribution/tool-runtime CLI)."""
 import json
 import os
+from bisect import bisect_left
 from pathlib import Path
 import re
 import secrets
@@ -19,8 +20,8 @@ PROJECT = Path(__file__).resolve().parents[2]
 
 def recipe(path, distribution='fedora'):
     data = json.loads(Path(path).read_text())
-    if not isinstance(data, dict) or data.get('distribution') != distribution or distribution not in ('fedora', 'archlinuxarm') or data.get('desktop') != 'plasma':
-        raise ValueError('需要 Fedora 或 Arch Linux ARM 的 Plasma 配方。')
+    if not isinstance(data, dict) or data.get('distribution') != distribution or distribution not in ('fedora', 'archlinuxarm', 'debian') or data.get('desktop') != 'plasma':
+        raise ValueError('需要受支持发行版的 Plasma 配方。')
     for field in ('packages','remove'):
         values = data.get(field, [])
         pattern = r'[A-Za-z0-9][A-Za-z0-9+._-]*(?:=[A-Za-z0-9.+:~_-]+)?'
@@ -32,6 +33,16 @@ def recipe(path, distribution='fedora'):
         raise ValueError('不能移除必要的启动或管理组件。')
     if not isinstance(data.get('first_boot_setup'), bool):
         raise ValueError('配方必须显式设置 first_boot_setup 为 true 或 false。')
+    if distribution == 'debian':
+        if any('=' in name for name in data.get('remove', [])):
+            raise ValueError('Debian remove 需要不含版本的软件包名称。')
+        required = {'apt', 'dpkg', 'kde-plasma-desktop', 'plasma-desktop', 'plasma-workspace',
+                    'plasma-login-manager', 'plasma-keyboard', 'kwin-wayland', 'qt6-virtualkeyboard-plugin',
+                    'accountsservice', 'polkitd', 'passwd', 'iio-sensor-proxy', 'systemd-resolved',
+                    'btrfs-progs', 'e2fsprogs', 'python3-zstandard', 'liuqin-firmware',
+                    'liuqin-device-support', 'liuqin-sensors', 'liuqin-device-base'}
+        if required.intersection(data.get('remove', [])):
+            raise ValueError('不能移除 Debian 的系统、登录或设备组件。')
     if distribution == 'archlinuxarm':
         protected = {'base', 'systemd', 'pacman', 'archlinuxarm-keyring', 'sudo', 'python', 'kmod',
                      'networkmanager', 'btrfs-progs', 'plasma-desktop', 'plasma-workspace',
@@ -67,7 +78,28 @@ def extract(archive, expected, root):
     subprocess.run(['sh',str(PROJECT/'build/lib/rootfs-archive.sh'),'extract',str(root),str(archive)],check=True)
 
 
-def configure_login_output(root):
+def kwin_brightness_curve(curve, *, fixed_brightness_steps=False):
+    if not fixed_brightness_steps:
+        return [[lux, value / 255] for lux, value in curve]
+
+    # KWin 6.7 stores one lux threshold at each 10% brightness step.
+    # Invert the panel reference using interpolation between its 8-bit values.
+    values = [value for lux, value in curve]
+    if not 0 < values[0] < 25.5 or values[-1] != 255:
+        raise ValueError('Panel reference must cover the 10% to 100% brightness thresholds')
+    thresholds = []
+    for step in range(1, 11):
+        target = 255 * step / 10
+        index = bisect_left(values, target)
+        low_lux, low = curve[index - 1]
+        high_lux, high = curve[index]
+        thresholds.append(low_lux + (high_lux - low_lux) * (target - low) / (high - low))
+    # Anchor the first segment at the panel's nonzero minimum at 0 lux.
+    zero_percent = -thresholds[0] * values[0] / (25.5 - values[0])
+    return [zero_percent, *thresholds]
+
+
+def configure_login_output(root, *, fixed_brightness_steps=False):
     panel, curve = display_defaults(root)
     degrees = panel['keyboard_rotation_degrees']
     output = dict(connectorName=panel['internal_connector'],
@@ -77,7 +109,8 @@ def configure_login_output(root):
     write_config(root,'usr/share/liuqin/plasma-login/kwinoutputconfig.json',
                         json.dumps(defaults,indent=2)+'\n')
     # Only the setup and desktop sessions receive the learned-brightness seed.
-    output.update(automaticBrightness=True, autoBrightnessCurve=[[lux, value / 255] for lux, value in curve])
+    output.update(automaticBrightness=True,
+                  autoBrightnessCurve=kwin_brightness_curve(curve, fixed_brightness_steps=fixed_brightness_steps))
     write_config(root,'etc/xdg/kwinoutputconfig.json',json.dumps(defaults,indent=2)+'\n')
     write_config(root,'usr/lib/systemd/user/plasma-login-kwin_wayland.service.d/10-liuqin-display.conf',
         '[Service]\nEnvironment="XDG_CONFIG_DIRS=/usr/share/liuqin/plasma-login:%h/.config/kdedefaults:/etc/xdg"\n')

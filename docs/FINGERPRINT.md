@@ -4,7 +4,7 @@
 
 ## 当前支持
 
-Fedora 和 Arch Linux ARM 的 Plasma 配方都构建 FPC1264 专用识别栈，可通过 KDE 设置录入指纹并用于锁屏验证。
+Fedora、Arch Linux ARM 和 Debian 的默认 Plasma 配方均构建 FPC1264 专用识别栈，使用 fprintd 接入 KDE 设置与锁屏。
 
 新构建的发行包按 fprintd 已授权的目标账号录入。不同账号使用独立的 Linux 凭据、Gatekeeper handle 和模板目录。升级指纹组件后生效。
 
@@ -12,7 +12,7 @@ Fedora 和 Arch Linux ARM 的 Plasma 配方都构建 FPC1264 专用识别栈，�
 
 当前源码构建的多指组件支持每账号录入多枚指纹，并在锁屏时识别任意已录手指。按已核对的厂商枚举接口，支持最多五枚，可选择左右手任意手指。需要整套匹配的驱动、客户端和助手，不能只改配置开放多指。
 
-Arch 使用发行版 fprintd 客户端和 KDE 锁屏 PAM 配置。可用 `fprintd-enroll`、`fprintd-verify` 和一次锁屏解锁分别验证录入、匹配和桌面入口。
+Arch 和 Debian 使用发行版的 fprintd 客户端和 KDE 锁屏 PAM 配置。Debian 的板级包依赖 `libpam-fprintd`，桌面装配时会检查 `/etc/pam.d/kde-fingerprint`。可先用 `fprintd-list "$USER"` 核对设备和当前账号的录入情况，再用 `fprintd-enroll`、`fprintd-verify` 和一次锁屏解锁分别验证录入、匹配和桌面入口。
 
 Fedora 45 / Linux 7.3.3 在 SELinux Enforcing 下已验证两枚录入、未录手指拒绝、分别解锁 Plasma，以及 fprintd 服务重启后的解锁。五枚录满、多账号切换及系统重启后的多指专项仍需补齐。
 
@@ -41,7 +41,7 @@ fprintd 按账号保存每枚手指的独立引用；厂商不透明数据库保
 
 仅安装通用 `fprintd` 不够，还需要 `liuqin-fingerprint`、匹配的模块、板级接线及原厂固件。
 默认目标内核加入 FPC IRQ 实际电平修正，用户态要求 `irq_interface=level-v1`。
-RPM 装配及内核配套要求见 [构建指南](BUILD.md)。
+各发行版的软件包装配及内核配套要求见 [构建指南](BUILD.md)。
 
 随机机器凭据、Gatekeeper handle、认证令牌、模板及校准留在平板本机，不能公开分发。
 原生流程不保存 Linux 密码；修改登录密码不要求另行同步“指纹密码”。
@@ -49,7 +49,7 @@ RPM 装配及内核配套要求见 [构建指南](BUILD.md)。
 
 ## 固件来源
 
-两个发行版的默认构建均从 `rom_images/NON-HLOS.bin` 提取十个指纹 trusted application 文件，
+三个发行版的默认构建均从 `rom_images/NON-HLOS.bin` 提取十个指纹 trusted application 文件，
 先核对完整原厂镜像及每个文件的固定 SHA256，再写入最终 rootfs 的
 `/usr/local/lib/liuqin-fpc-oem/firmware/`，文件为 root 所有、0600。
 首次启动直接使用这份已验证缓存，不依赖平板 `modem_a` 中固件的签名版本。
@@ -64,7 +64,7 @@ QSEECOM 加载和内核休眠前的固件缓存都可以按原文件名找到同
 在线升级时会将旧策略标记过的参数恢复为系统默认 SELinux 标签。
 手动配置的内核固件覆盖目录仍有更高优先级，应避免在其中放置同名 `fpcliu` 文件。
 
-独立 `liuqin-fingerprint` RPM 仍只携带程序、固定哈希与来源说明；固件由最终镜像装配阶段加入。
+Fedora 在最终镜像装配阶段加入固件，独立的 `liuqin-fingerprint` RPM 提供程序、固定哈希与来源说明。Arch 和 Debian 在构建同名板级包时将已核对的固件装入包内。
 缓存缺失的旧镜像仍会尝试从本机 `modem_a` 只读提取。需要手动补齐时，在 Devbox 环境运行：
 
 ```sh

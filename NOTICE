@@ -19,13 +19,13 @@ Folio keyboard firmware
 device/folio-firmware/images/stock.bin comes from the M81 ROM's
 /vendor/etc/Keyboard_Upgrade_0x02.bin. custom.bin is a modified copy with
 changes to the Fn key mappings. Both contain proprietary Xiaomi keyboard
-firmware. The liuqin-folio-fw RPM includes these images for the WNF176
+firmware. The liuqin-folio-fw packages for Fedora, Arch Linux ARM and Debian include these images for the WNF176
 type 0x02 keyboard. See device/folio-firmware/README.md for checksums.
 
 Kernel
 ------
 
-Fedora and Recovery build Linux stable v7.3.6, based on Torvalds Linux v7.3,
+Fedora, Arch Linux ARM, Debian and Recovery build Linux stable v7.3.6, based on Torvalds Linux v7.3,
 from kernel.org with local Liuqin adaptations. The kernel's COPYING, LICENSES
 directory, file-level SPDX identifiers and original authorship are retained.
 Exact sources are recorded in build/kernel/source.json and
@@ -186,11 +186,11 @@ Build tools
 Boot and shutdown artwork
 -------------------------
 
-The generated Plymouth themes use Fedora's official spinner and logo assets
-from the installed plymouth-theme-spinner package. Those assets and the
-Plymouth plugins retain their package licenses and trademarks; they are not
-covered by the project's MIT license. The runtime export includes the source
-RPM identities and package license files.
+The generated Plymouth themes use spinner artwork from the target
+distribution's Plymouth packages. The Debian theme also uses the Debian logo
+from /usr/share/plymouth/debian-logo.png. The artwork and plugins retain
+their respective licenses and trademarks. The runtime export records the
+contributing packages and collects their installed license or copyright files.
 
 The orientation signature and test fixtures are sparse pixel classifications
 from Xiaomi OS2.0.6.0.VMYCNXM imagefv.elf, not redistributed firmware or complete

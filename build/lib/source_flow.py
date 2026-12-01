@@ -36,7 +36,7 @@ def kernel_source_record(data):
 
 class Flow:
     def __init__(self, data, run, *, refresh=False, distribution='fedora'):
-        if distribution not in ('fedora', 'archlinuxarm'):raise ValueError('不支持的发行版。')
+        if distribution not in ('fedora', 'archlinuxarm', 'debian'):raise ValueError('不支持的发行版。')
         self.data, self.run = data, run
         self.usb = usb_settings(data)
         self.board_builder=load_module('source_board',PROJECT/'build/scripts/prepare-source-board.py')
@@ -221,7 +221,7 @@ class Flow:
         images=self.resolve(self.data.get('rom_images','inputs/roms/liuqin/OS2.0.6.0.VMYCNXM/images'))
         return dict(official_base=self.source,recipe=self.recipe,rom_images=str(images),usb_device=self.usb,
                     missing_rom_files=[name for name in ('vendor_boot.img','dtbo.img','super.img') if not (images/name).is_file()],
-                    steps=['官方 '+('Fedora' if self.distribution == 'fedora' else 'Arch Linux ARM')+' '+self.source['release']+' ARM64 基础系统','原厂板级输入',
+                    steps=['官方 '+{'fedora':'Fedora', 'archlinuxarm':'Arch Linux ARM', 'debian':'Debian'}[self.distribution]+' '+self.source['release']+' ARM64 基础系统','原厂板级输入',
                            '板级内核、模块和 boot','传感器和设备支持']+
                           ([('Fedora 官方 plasma-setup 软件包' if self.distribution == 'fedora' else
                              '从 KDE 源码构建 plasma-setup ARM64 软件包')] if self.recipe['first_boot_setup'] else [])+
@@ -247,6 +247,9 @@ def execute(data,action,run,*,refresh=False,configure_only=False,export_dir=None
     elif distribution == 'archlinuxarm':
         from archlinuxarm_flow import ArchLinuxArmFlow
         flow = ArchLinuxArmFlow(data, run, refresh=refresh)
+    elif distribution == 'debian':
+        from debian_flow import DebianFlow
+        flow = DebianFlow(data, run, refresh=refresh)
     else:
         raise ValueError('不支持的发行版：' + str(distribution))
     data=flow.data
@@ -270,7 +273,10 @@ def execute(data,action,run,*,refresh=False,configure_only=False,export_dir=None
                 flow.stats_archive();flow.ffmpeg_archive();flow.libcamera_archive();flow.kamoso_archive()
                 flow.pipewire_libcamera_archive()
             elif flow.recipe['first_boot_setup'] or 'plasma-setup' in flow.recipe['packages']:
-                from arch_plasma_setup import archive
+                if distribution == 'debian':
+                    from debian_plasma_setup import archive
+                else:
+                    from arch_plasma_setup import archive
                 archive()
             return
         if action=='kernel' and configure_only:
@@ -300,6 +306,11 @@ def execute(data,action,run,*,refresh=False,configure_only=False,export_dir=None
                 return bundles(flow, flow.runtime()/'root.tar.gz', [group])[group]
             methods['libcamera'] = lambda:packages('libcamera')
             methods['obs-v4l2'] = lambda:packages('obs-studio-plugin-liuqin-v4l2')
+        if distribution == 'debian':
+            from debian_packages import bundle
+            methods['kernel-rpms'] = flow.kernel_packages
+            methods['libcamera'] = lambda:bundle(flow, 'libcamera')
+            methods['obs-v4l2'] = lambda:bundle(flow, 'obs-studio-plugin-liuqin-v4l2')
         result=methods[action]()
         if result is not None:print('阶段产物：'+str(result),flush=True)
         if export_dir is not None:

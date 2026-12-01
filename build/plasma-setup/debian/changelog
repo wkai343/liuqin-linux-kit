@@ -1,0 +1,5 @@
+plasma-setup (6.7.4-1~liuqin1) forky; urgency=medium
+
+  * Build the KDE release for Debian arm64.
+
+ -- Liuqin Linux Kit contributors <liuqin@localhost>  Mon, 30 Nov 2026 12:00:00 +0800

@@ -14,7 +14,7 @@ import time
 STATE = Path('/run/liuqin-plymouth-guard')
 PID_FILE = Path('/run/plymouth/pid')
 CLIENT = '/usr/bin/plymouth'
-DAEMON = '/usr/bin/plymouthd'
+DAEMON = '/usr/bin/plymouthd' if Path('/usr/bin/plymouthd').is_file() else '/usr/sbin/plymouthd'
 
 
 def event(name, **fields):

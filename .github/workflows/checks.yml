@@ -100,6 +100,7 @@ jobs:
           python3 tests/android/stock-rom.py
           python3 tests/build/fedora-build.py
           python3 tests/build/archlinuxarm-build.py
+          python3 tests/build/debian-build.py
           python3 tests/video/fedora-ffmpeg.py
           python3 tests/video/fedora-obs.py
           python3 tests/video/firefox-media.py

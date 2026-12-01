@@ -29,6 +29,7 @@ dependency_record=${SENSOR_DISTRIBUTION:-fedora}
 case $dependency_record in
 fedora) libdir=lib64 ;;
 archlinuxarm) libdir=lib ;;
+debian) libdir=lib/aarch64-linux-gnu ;;
 *) printf 'Unsupported sensor build distribution: %s\n' "$dependency_record" >&2; exit 1 ;;
 esac
 export SENSOR_LIBDIR=$libdir
@@ -210,8 +211,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 
-mount -t overlay overlay -o "lowerdir=$rootfs,upperdir=$work/upper,workdir=$work/overlay" "$merged"
-mounted_overlay=1
+if [ "$dependency_record" = debian ]; then
+	# dpkg replaces directories by rename; overlayfs can return EXDEV during unpack.
+	# Keep the signed base intact and resume only the disposable working copy.
+	if [ "$resume" = 0 ]; then cp -a --reflink=auto "$rootfs/." "$merged/"; fi
+else
+	mount -t overlay overlay -o "lowerdir=$rootfs,upperdir=$work/upper,workdir=$work/overlay" "$merged"
+	mounted_overlay=1
+fi
 mkdir -p "$merged/build/source" "$merged/build/work" "$merged/build/dest" \
 	"$merged/run/systemd/resolve" "$merged/dev"
 mount --bind "$work/source" "$merged/build/source"
@@ -257,6 +264,15 @@ if [ "$dependency_record" = archlinuxarm ]; then
 	grep -qx 'fr_FR.UTF-8 UTF-8' "$merged/etc/locale.gen" ||
 		printf '%s\n' 'fr_FR.UTF-8 UTF-8' >>"$merged/etc/locale.gen"
 	run_sensor_chroot "$merged" locale-gen
+elif [ "$dependency_record" = debian ]; then
+	printf '#!/bin/sh\nexit 101\n' >"$merged/usr/sbin/policy-rc.d"
+	chmod 0755 "$merged/usr/sbin/policy-rc.d"
+	run_sensor_chroot "$merged" apt-get -o Acquire::Retries=3 update --error-on=any
+	run_sensor_chroot "$merged" env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install \
+		build-essential meson ninja-build pkg-config python3-dev python3-gi python3-protobuf python3-dbus \
+		python3-dbusmock python3-psutil libqrtr-dev gir1.2-umockdev-1.0 umockdev locales-all \
+		libglib2.0-dev libqmi-glib-dev libprotobuf-c-dev protobuf-c-compiler protobuf-compiler \
+		libgudev-1.0-dev libpolkit-gobject-1-dev libsystemd-dev libjson-c-dev
 else
 	# Match the desktop builder's transient repository overrides; leave the
 	# Fedora root's installed repository configuration and GPG checks intact.
@@ -440,6 +456,8 @@ DESTDIR=/build/dest meson install -C /build/work/iio-sensor-proxy
 
 if [ "$SENSOR_LIBDIR" = lib ]; then
 	pacman -Q | tr ' ' '\t' >/build/dest/archlinuxarm-build-deps.tsv
+elif [ "$SENSOR_LIBDIR" = lib/aarch64-linux-gnu ]; then
+	dpkg-query -W -f='${binary:Package}\t${Version}\t${Architecture}\n' >/build/dest/debian-build-deps.tsv
 else
 	rpm -qa --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n' | LC_ALL=C sort >/build/dest/fedora-build-deps.tsv
 fi

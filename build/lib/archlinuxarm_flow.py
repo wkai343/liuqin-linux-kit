@@ -9,13 +9,15 @@ import arch_plasma_setup
 import arch_packages
 from charger_runtime import SERVICES
 from source_build import PROJECT, download, sha, tree_identity
-from source_flow import Flow
+from archive_flow import ArchiveFlow
 from storage_scope import inputs as storage_inputs
 
 BUILDER = PROJECT/'build/scripts/build-archlinuxarm-root.py'
 
 
-class ArchLinuxArmFlow(Flow):
+class ArchLinuxArmFlow(ArchiveFlow):
+    builder = BUILDER
+
     def __init__(self, data, run, *, refresh=False):
         data = copy.deepcopy(data)
         fragment = 'build/kernel/configs/archlinuxarm.config'
@@ -41,19 +43,10 @@ class ArchLinuxArmFlow(Flow):
         return download(self.source['url'], PROJECT/'inputs/archlinuxarm-base'/self.source['archive'],
                         self.source['sha256'])
 
-    def assemble(self, action, archive, output, **options):
-        args = [sys.executable, str(BUILDER), action, '--archive', str(archive), '--sha256', sha(archive),
-                '--out', str(output)]
-        for key, value in options.items():
-            args.append('--'+key.replace('_', '-'))
-            if value is not True:
-                args.append(str(value))
-        self.run(args, root=True)
-
     def assembly_inputs(self):
         return {name: sha(PROJECT/name) for name in (
             'build/scripts/build-archlinuxarm-root.py', 'build/lib/archlinuxarm_flow.py',
-            'build/lib/rootfs_common.py', 'build/lib/rootfs-archive.sh', 'build/lib/device_payload.py',
+            'build/lib/archive_flow.py', 'build/lib/rootfs_common.py', 'build/lib/rootfs-archive.sh', 'build/lib/device_payload.py',
             'build/lib/device_overlay.py', 'build/lib/rootless_build.py')}
 
     def runtime(self):
@@ -78,21 +71,6 @@ class ArchLinuxArmFlow(Flow):
         if 'plymouth' in self.recipe['packages']:
             return self.runtime()/'splash'
         return None
-
-    def board_inputs(self):
-        return dict(super().board_inputs(), CHARGER_RUNTIME=str(self.runtime()/'charger'))
-
-    def sensors(self, base, board):
-        sources = board/'sensors'
-        inputs = dict(base=sha(base), board=tree_identity(sources), builder=self.assembly_inputs(),
-                      adapter=sha(PROJECT/'build/scripts/build-liuqin-sensors-stack.sh'),
-                      sources=tree_identity(PROJECT/'device/sensors'),
-                      overlay=tree_identity(PROJECT/'device/sensors-overlay'),
-                      integration_test=sha(PROJECT/'tests/input/ssc-accel-integration.py'))
-        return self.stage('archlinuxarm-sensors', inputs,
-            lambda out: self.assemble('sensors', base, out/'assembled', rom_sensors=sources,
-                                      jobs=self.data['jobs']),
-            ['assembled/sensor-stack.tar'])/'assembled/sensor-stack.tar'
 
     def setup_package(self, base):
         source = arch_plasma_setup.archive()
@@ -166,28 +144,3 @@ class ArchLinuxArmFlow(Flow):
                    tools=sha(PROJECT/'device/boot/boot-update.py'), hook=sha(PROJECT/'device/boot/alpm-kernel'),
                    interfaces=tree_identity(PROJECT/'shared'))
         return self.stage('arch-kernel-packages',key,build,['packages'])/'packages'
-
-    def rootfs(self):
-        apps = self.apps()
-        boot = self.boot()
-        _, kernel = self.kernel()
-        modules = self.modules()
-        contract = boot.parent/'native-root.contract'
-        packages = self.kernel_packages()
-        packer = PROJECT/'build/scripts/pack-liuqin-rootfs.py'
-
-        def build(out):
-            self.run(['sh', str(PROJECT/'build/lib/rootfs-archive.sh'), 'extract',
-                      str(out/'root'), str(apps/'root.tar.gz')], root=True)
-            self.run([sys.executable, str(BUILDER), 'kernel-files', '--existing-root', str(out/'root'),
-                      '--kernel-packages', str(packages)], root=True)
-            self.run([sys.executable, str(packer), '--root', str(out/'root'), '--kernel-out', str(kernel),
-                      '--modules-dir', str(modules), '--out', str(out/'packed')], root=True)
-            if (out/'packed/native-root.contract').read_bytes() != contract.read_bytes():
-                raise ValueError('Arch Linux ARM 的 boot/rootfs 内核契约不一致。')
-        result = self.stage('archlinuxarm-rootfs', dict(apps=sha(apps/'root.tar.gz'), contract=sha(contract),
-            kernel_packages=tree_identity(packages), packer=sha(packer), builder=self.assembly_inputs(), interfaces=tree_identity(PROJECT/'shared')),
-            build, ['packed/rootfs.tar.gz', 'packed/native-root.contract'])
-        if not self.recipe['first_boot_setup']:
-            print('本次 Arch Linux ARM 登录凭据：'+str(apps/'login.txt'), flush=True)
-        return result/'packed'

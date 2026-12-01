@@ -146,7 +146,7 @@ def stage(runtime,modules,contract,staging,kernel_config=None,cc=None):
             raise ValueError('firmware splash requires builtin simplefb')
         if not cc or not shutil.which(str(cc)):
             raise ValueError('firmware splash requires the ARM64 compiler')
-        libdirs = [directory for directory in ('lib', 'lib64')
+        libdirs = [directory for directory in ('lib', 'lib64', 'lib/aarch64-linux-gnu')
                    if f'usr/{directory}/plymouth/renderers/drm.so' in records]
         if len(libdirs) != 1:
             raise ValueError('firmware splash requires one native Plymouth plugin directory')

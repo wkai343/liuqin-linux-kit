@@ -185,7 +185,9 @@ class FirefoxMediaTests(unittest.TestCase):
         execute.assert_called_once_with('/usr/bin/firefox', ['/usr/bin/firefox','--version'])
 
     def prerequisites(self):
-        compiler = patch.dict(os.environ, {'CROSS_COMPILE': ''})
+        # The native fixture must have the same empty RUNPATH as the target
+        # filter. Devbox adds a host-only library path to its native linker.
+        compiler = patch.dict(os.environ, {'CROSS_COMPILE': '', 'NIX_LDFLAGS': ''})
         compiler.start()
         self.addCleanup(compiler.stop)
         for name in ('usr/bin/bwrap','usr/lib64/libavcodec.so.63','usr/lib64/libavutil.so.61'):
@@ -217,7 +219,7 @@ class FirefoxMediaTests(unittest.TestCase):
             #include <string.h>
             static int vp9, opus, hardware;
             void *avcodec_find_decoder_by_name(const char *name) {
-                if (!strcmp(name, "vp9")) return &vp9;
+                if (SOFTWARE_VP9 && !strcmp(name, "vp9")) return &vp9;
                 if (!strcmp(name, "opus")) return &opus;
                 if (NATIVE && !strcmp(name, "vp9_v4l2m2m")) return &hardware;
                 return 0;
@@ -225,8 +227,9 @@ class FirefoxMediaTests(unittest.TestCase):
             int av_codec_is_decoder(void *codec) { return codec != 0; }
             void *av_codec_iterate(void **opaque) { return 0; }
         '''
-        def compile_stub(path, native):
-            subprocess.run(['cc', '-shared', '-fPIC', '-DNATIVE='+str(native), '-x', 'c',
+        def compile_stub(path, native, software_vp9=True):
+            subprocess.run(['cc', '-shared', '-fPIC', '-DNATIVE='+str(native),
+                            '-DSOFTWARE_VP9='+str(int(software_vp9)), '-x', 'c',
                             '-', '-o', path], input=stub, text=True, check=True)
         compile_stub(system, 1)
         compile_stub(original, 0)
@@ -234,6 +237,10 @@ class FirefoxMediaTests(unittest.TestCase):
         subprocess.run(probe, check=True)
         compile_stub(original, 1)
         self.assertEqual(subprocess.run(probe).returncode, 1)
+        compile_stub(original, 0, software_vp9=False)
+        result = subprocess.run(probe, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('no vp9 or libvpx-vp9 software decoder to filter', result.stderr)
         compile_stub(original, 0)
         compile_stub(system, 0)
         self.assertEqual(subprocess.run(probe).returncode, 1)
@@ -255,6 +262,33 @@ class FirefoxMediaTests(unittest.TestCase):
         self.assertEqual(local.replace('TryExec=/usr/bin/firefox\n', '').replace(
             '/usr/local/bin/firefox', '/usr/lib/firefox/firefox'), original)
         self.assertEqual(vendor.read_text(), original)
+
+    def test_debian_esr_menu_and_multiarch_codec_probe(self):
+        self.prerequisites()
+        multiarch = self.root/'usr/lib/aarch64-linux-gnu'
+        multiarch.parent.mkdir()
+        (self.root/'usr/lib64').rename(multiarch)
+        esr = multiarch.parent/'firefox-esr'
+        (multiarch/'firefox').rename(esr)
+        (esr/'firefox').rename(esr/'firefox-esr')
+        vendor = self.root/'usr/share/applications/firefox-esr.desktop'
+        vendor.parent.mkdir(parents=True)
+        vendor.write_text('[Desktop Entry]\nExec=/usr/lib/firefox-esr/firefox-esr %u\n')
+        self.assertTrue(firefox_media.install(self.root))
+        local = self.root/'usr/local/share/applications/firefox-esr.desktop'
+        self.assertIn('Exec=/usr/local/bin/firefox %u', local.read_text())
+        data = self.root/'usr/local/share/liuqin-firefox'
+        version = json.loads((data/'compatibility.json').read_text())['ffmpeg_release']
+        with (patch.object(launcher, 'DEBIAN', True), patch.object(launcher, 'ELF', 'firefox-esr'),
+              patch.object(launcher, 'LIB', esr), patch.object(launcher, 'BIN', self.bin),
+              patch.object(launcher, 'SYSTEM_LIB', multiarch), patch.object(launcher, 'DATA', data),
+              patch.object(launcher.subprocess, 'check_output', return_value=(version+'\n')*2) as query,
+              patch.object(launcher.subprocess, 'run') as probe, patch.object(launcher.os, 'execv') as execute,
+              patch.dict(os.environ, {}, clear=True), patch.object(sys, 'argv', ['firefox', '--version'])):
+            launcher.main()
+        self.assertEqual(query.call_args.args[0][-2:], ['libavcodec63', 'libavutil61'])
+        self.assertEqual(probe.call_args.args[0][-1], str(multiarch/'libavcodec.so.63'))
+        self.assertEqual(execute.call_args.args[1][-3:], ['--', str(esr/'firefox-esr'), '--version'])
 
     def test_existing_local_launcher_and_missing_dependency_are_preserved(self):
         self.assertFalse(firefox_media.install(self.root))

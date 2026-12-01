@@ -194,6 +194,8 @@ MSGQ 和其他通知；旧实现应失败。后一检查覆盖有界等待和失
 
 ### 软件包与 libclc
 
+Debian testing 的默认镜像安装 `mesa-opencl-icd`、`clinfo` 和板级 `libclc-22`。该 deb 保留 Debian 软件包布局，将 `/usr/lib/clc/` 中的两份 SPIR-V 替换为配套的 Mesa 版本。可用 `apt-cache policy libclc-22` 核对包版本，运行 `clinfo -l` 查看 GPU，再用下方的计算测试验证结果。[Debian libclc 来源锁](../build/debian-packages/libclc.json) · [打包步骤](../build/lib/debian_libclc.py)
+
 Fedora 的 OpenCL 运行时使用官方软件包：
 
 ```sh

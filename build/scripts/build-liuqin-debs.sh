@@ -139,6 +139,10 @@ build_firmware() {
 	else
 		die 'the generic desktop requires SPEAKER_FIRMWARE_DIR from the stock ROM board stage'
 	fi
+	if [ "${DEVICE_DISTRIBUTION:-}" = debian ]; then
+		# Debian's wireless-regdb owns these paths through update-alternatives.
+		rm "$root/usr/lib/firmware/regulatory.db" "$root/usr/lib/firmware/regulatory.db.p7s"
+	fi
 	# The main-tree ath11k blobs (hw2.0 files and the hw2.1 symlinks pointing
 	# at them) collide with linux-firmware-qualcomm-wireless at different
 	# bytes; divert the distro copies so the pinned fallbacks survive a
@@ -253,7 +257,16 @@ build_sensors() {
 	} >"$root/DEBIAN/postinst"
 	cp "$work/$pkg.preinst" "$root/DEBIAN/preinst"
 	cp "$work/$pkg.postrm" "$root/DEBIAN/postrm"
-	pack "$pkg" arm64 'libc6, libglib2.0-0t64 (>= 2.76), libgudev-1.0-0, libpolkit-gobject-1-0, libqmi-glib5, libqrtr-glib0, libqrtr1, libprotobuf-c1, iio-sensor-proxy' \
+	sensor_depends='libc6, libglib2.0-0t64 (>= 2.76), libgudev-1.0-0, libpolkit-gobject-1-0, libqmi-glib5, libqrtr-glib0, libqrtr1, libprotobuf-c1, iio-sensor-proxy'
+	if [ "${DEVICE_DISTRIBUTION:-}" = debian ]; then
+		# Forky packages the same unmodified libssc ABI used by the patched proxy.
+		rm "$root"/usr/lib/aarch64-linux-gnu/libssc.so.*
+		sensor_depends="$sensor_depends, libssc2 (>= 0.4.4)"
+		for license in hexagonrpc/COPYING libssc/LICENSE iio-sensor-proxy/COPYING; do
+			install -D -m 0644 "$project_root/inputs/sensor-stack-src/$license" "$root/usr/share/doc/$pkg/$license"
+		done
+	fi
+	pack "$pkg" arm64 "$sensor_depends" \
 		'Xiaomi Pad 6 Pro (liuqin) SSC sensor stack (hexagonrpcd, libssc, SSC iio-sensor-proxy)'
 }
 

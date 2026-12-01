@@ -30,15 +30,9 @@
  void LinuxBackend::stop()
 --- a/plugins/gpu/CMakeLists.txt
 +++ b/plugins/gpu/CMakeLists.txt
-@@ -12,7 +12,7 @@
-     include(CheckIncludeFile)
-     check_include_file("drm/xe_drm.h" HAVE_XE_DRM_H)
- 
+@@ -15 +15 @@
 -    target_sources(ksystemstats_plugin_gpu PRIVATE LinuxAmdGpu.cpp LinuxIntelGpu.cpp LinuxNvidiaGpu.cpp LinuxBackend.cpp NvidiaGpu.cpp NvidiaSmiProcess.cpp)
 +    target_sources(ksystemstats_plugin_gpu PRIVATE LinuxAdrenoGpu.cpp LinuxAmdGpu.cpp LinuxIntelGpu.cpp LinuxNvidiaGpu.cpp LinuxBackend.cpp NvidiaGpu.cpp NvidiaSmiProcess.cpp)
- 
-     if(HAVE_XE_DRM_H)
-         target_sources(ksystemstats_plugin_gpu PRIVATE LinuxXeGpu.cpp)
 --- a/plugins/gpu/AllGpus.cpp
 +++ b/plugins/gpu/AllGpus.cpp
 @@ -9,6 +9,7 @@

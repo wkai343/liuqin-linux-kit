@@ -35,8 +35,9 @@ def collect(root, output, chroot, *, distribution='fedora'):
     python = rooted(root, 'usr/bin/python3')
     if not re.fullmatch(r'python3\.\d+', python.name):
         raise ValueError('missing versioned ARM64 interpreter')
-    libdir = 'usr/lib' if distribution == 'archlinuxarm' else 'usr/lib64'
-    std = rooted(root, libdir + '/' + python.name)
+    stdlib = 'usr/lib64' if distribution == 'fedora' else 'usr/lib'
+    libdir = 'usr/lib/aarch64-linux-gnu' if distribution == 'debian' else stdlib
+    std = rooted(root, stdlib + '/' + python.name)
     files = {}
     elf_sources = set()
     pending = {'usr/bin/python3': python}
@@ -48,9 +49,9 @@ def collect(root, output, chroot, *, distribution='fedora'):
     extensions = set(json.loads(result.stdout))
     for file in sorted(std.rglob('*')):
         rel = file.relative_to(std)
-        if {'site-packages', '__pycache__', 'test', 'tests'} & set(rel.parts):
+        if {'site-packages', 'dist-packages', '__pycache__', 'test', 'tests'} & set(rel.parts):
             continue
-        dest = libdir + '/' + python.name + '/' + rel.as_posix()
+        dest = stdlib + '/' + python.name + '/' + rel.as_posix()
         if file.suffix == '.py' or rel.as_posix() == 'LICENSE.txt':
             files[dest] = rooted(root, dest)
         elif rel.parts[0] == 'lib-dynload' and file.name in extensions:
@@ -89,6 +90,10 @@ def collect(root, output, chroot, *, distribution='fedora'):
         licenses = [p for p in inventory.stdout.splitlines() if p.startswith('/usr/share/licenses/')]
         licenses.extend('/' + p.relative_to(root).as_posix()
                         for p in (root/'usr/share/licenses/spdx').rglob('*') if p.is_file())
+    elif distribution == 'debian':
+        owners = chroot(root, ['dpkg-query', '-S', *sorted(elf_sources)], text=True, capture_output=True)
+        packages = {line.split(': ', 1)[0].split(':')[0] for line in owners.stdout.splitlines()}
+        licenses = ['/usr/share/doc/' + pkg + '/copyright' for pkg in sorted(packages)]
     else:
         licenses = chroot(root, ['/usr/bin/rpm', '-qf', '--licensefiles', *sorted(elf_sources)],
                           text=True, capture_output=True).stdout.splitlines()

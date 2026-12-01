@@ -14,10 +14,10 @@ def codec_api(path):
     return lib
 
 
-def check(library):
+def check(library, system_library=None):
     filtered = codec_api(library/'libmozavcodec.so')
     vendor = codec_api(library/'liuqin-ffvpx.so')
-    system = codec_api(library.parent/'libavcodec.so.63')
+    system = codec_api(system_library or library.parent/'libavcodec.so.63')
     if not system.avcodec_find_decoder_by_name(b'vp9_v4l2m2m'):
         return False
     if vendor.avcodec_find_decoder_by_name(b'vp9_v4l2m2m'):
@@ -37,9 +37,11 @@ def check(library):
                         bool(filtered.av_codec_is_decoder(codec)) != allowed):
                     return False
         if not found:
+            if not allowed:
+                print('FFVPX has no vp9 or libvpx-vp9 software decoder to filter', file=sys.stderr)
             return False
     return True
 
 
 if __name__ == '__main__':
-    sys.exit(0 if check(Path(sys.argv[1])) else 1)
+    sys.exit(0 if check(*map(Path, sys.argv[1:])) else 1)

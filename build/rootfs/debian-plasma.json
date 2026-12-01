@@ -1,0 +1,23 @@
+{
+  "distribution": "debian",
+  "desktop": "plasma",
+  "packages": [
+    "kde-standard", "konsole", "plasma-login-manager", "plasma-keyboard", "qt6-virtualkeyboard-plugin",
+    "fonts-noto-core", "fonts-noto-cjk", "libgl1-mesa-dri", "mesa-vulkan-drivers",
+    "pipewire-audio", "wireplumber", "alsa-ucm-conf", "alsa-utils", "bluez", "chrony",
+    "network-manager", "wpasupplicant", "iw", "wireless-regdb", "locales", "ca-certificates",
+    "firefox-esr", "firefox-esr-l10n-zh-cn", "python3-dbus",
+    "fcitx5", "fcitx5-chinese-addons", "fcitx5-config-qt", "fcitx5-frontend-qt6",
+    "gir1.2-ayatanaappindicator3-0.1", "gir1.2-gudev-1.0", "gir1.2-gtk-3.0",
+    "plymouth", "plymouth-themes", "systemd-zram-generator", "liuqin-folio-fw",
+    "mesa-opencl-icd", "clinfo", "liuqin-ksystemstats-gpu", "liuqin-fingerprint",
+    "libcamera-tools", "libcamera-ipa", "gstreamer1.0-libcamera", "pipewire-libcamera", "liuqin-pipewire-libcamera",
+    "kamoso", "gnome-snapshot", "gstreamer1.0-pipewire", "gstreamer1.0-qt6", "gstreamer1.0-plugins-bad",
+    "gstreamer1.0-libav", "v4l-utils", "ffmpeg", "obs-studio-plugin-liuqin-v4l2", "bubblewrap",
+    "flatpak", "plasma-discover-backend-flatpak", "podman", "haruna", "elisa", "mpv", "fastfetch",
+    "openssh-server", "rsync", "nano", "less", "xdg-user-dirs"
+  ],
+  "remove": [],
+  "overlay": "build/rootfs/plasma-overlay",
+  "first_boot_setup": true
+}

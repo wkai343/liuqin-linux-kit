@@ -157,6 +157,7 @@ OpenCL CTS 须在平板执行，不加入无 GPU 的离线入口。按问题选�
 操作方法及充电热限流的验证边界见[温控](../docs/THERMAL.md)。
 
 `build/device-overlays.py` 检查通用板级文件、缺失来源、已有目标文件与父路径保护。
+`build/debian-build.py` 检查 forky 配方、原生 deb 构建目标、桌面必需软件、首次账号设置、SSH 主机密钥配置、KWin 亮度曲线和板级软件的 APT 优先级。可运行 `devbox run -- python3 tests/build/debian-build.py` 单独复测。
 `build/source-build.py` 另覆盖通用 DEB 打包，以及 Fedora 包的板级内容和装配代码缓存失效；补丁合并回归检查最终源码树相同，但生成新来源缓存与派生提交，再次构建可复用新缓存。
 `build/busybox-runtime.py --busybox /path/to/busybox` 使用 QEMU 执行真实 ARM64 BusyBox，检查静态链接、
 启动所需命令和归档/权限/状态读取行为；仅操作临时普通文件。
@@ -269,16 +270,22 @@ devbox run -- python3 tests/display/display-live-refresh.py --source /path/to/as
 
 ### Plymouth 主题运行检查
 
-`tests/boot/splash-theme.py` 使用实际的 Fedora script 插件、图片和文字库，显示对象在内存中模拟；
-不启动守护进程，也不访问屏幕或输入设备。需在已安装 `plymouth-plugin-script` 和
-`plymouth-theme-spinner` 的 Fedora 环境执行，每个组合使用独立进程：
+`tests/boot/splash-theme.py` 加载目标发行版的 Plymouth script 插件、图片和文字库，在内存中模拟显示。每个方向和尺寸使用独立进程。Fedora 环境需要 `plymouth-plugin-script` 和 `plymouth-theme-spinner`。
 
 ```sh
 python3 tests/boot/splash-theme.py --width 900 --angle 90
 ```
 
+Debian ARM64 镜像包含 `plymouth` 和 `plymouth-themes`。在该环境用生成的四向主题和 Debian 的插件路径逐一检查，例如：
+
+```sh
+python3 tests/boot/splash-theme.py --width 900 --angle 90 \
+  --plugin /usr/lib/aarch64-linux-gnu/plymouth/script.so \
+  --template /usr/share/plymouth/themes/liuqin-rotate-90/theme.script
+```
+
 覆盖宽度 `900`、`1800` 和方向 `0`、`90`、`180`、`270`，检查缩放、像素旋转、提示与密码遮罩。
-这项组件测试不属于无需 Fedora 环境的 `devbox run test`。
+这项组件测试需要目标发行版的 Plymouth 插件和素材，需在默认的 `devbox run test` 之外单独执行。
 方向识别测试只包含固定 ROM 的 224 点分类样本，不包含完整图像或设备截图。
 用 `build/scripts/generate-boot-logo-signature.py --help` 查看从已校验 `imagefv.elf` 重建特征表的方法。
 

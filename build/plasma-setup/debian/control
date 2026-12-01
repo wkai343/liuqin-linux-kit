@@ -1,0 +1,16 @@
+Source: plasma-setup
+Section: kde
+Priority: optional
+Maintainer: Liuqin Linux Kit contributors <liuqin@localhost>
+Build-Depends: debhelper-compat (= 13), cmake, ninja-build, gettext, pkgconf, extra-cmake-modules,
+ qt6-base-dev, qt6-declarative-dev, qt6-svg-dev, qt6-tools-dev-tools,
+ libkf6auth-dev, libkf6coreaddons-dev, libkf6i18n-dev, libkf6package-dev, libkf6config-dev,
+ libkscreen-dev, plasma-workspace-dev, plasma-desktop
+Rules-Requires-Root: no
+
+Package: plasma-setup
+Architecture: arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, plasma-login-manager, plasma-desktop, plasma-workspace,
+ plasma-nm, passwd, sudo, systemd, polkitd, locales, qml6-module-org-kde-kirigamiaddons-formcard
+Description: KDE Plasma first-run setup wizard
+ Creates the first desktop account and configures language, network and time zone.

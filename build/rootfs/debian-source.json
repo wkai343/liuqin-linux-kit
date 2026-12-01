@@ -1,0 +1,10 @@
+{
+  "distribution": "debian",
+  "release": "forky",
+  "architecture": "arm64",
+  "format": "tar.gz",
+  "archive": "debian-forky-20261123-arm64.tar.gz",
+  "url": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/657d5664bd8e7d6833fa48225b8110774cc17666/forky/oci/blobs/rootfs.tar.gz",
+  "sha256": "f2d0466274a27fafe53b0ab31eac3d74e9c4c21ed2c12e050bfaffdc8a143a68",
+  "source": "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/657d5664bd8e7d6833fa48225b8110774cc17666/forky/oci/index.json"
+}

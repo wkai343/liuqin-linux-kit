@@ -1,8 +1,8 @@
-# Fedora 磁吸键盘固件工具
+# 磁吸键盘固件工具
 
-`liuqin-folio-fw` 支持 Xiaomi Pad 6 Pro（liuqin）的 WNF176 普通款磁吸键盘，硬件型号为 `0x02`，应用版本为 `0307`。Fedora 镜像预装同名 RPM，内含工具、原厂固件和自定义固件，接上键盘即可离线使用。只有运行 `flash` 或 `restore` 才会写入键盘。
+`liuqin-folio-fw` 支持 Xiaomi Pad 6 Pro（liuqin）的 WNF176 普通款磁吸键盘，硬件型号为 `0x02`，应用版本为 `0307`。Fedora、Arch Linux ARM 和 Debian 的默认镜像均预装同名软件包，内含工具、原厂固件和自定义固件，接上键盘即可离线使用。只有运行 `flash` 或 `restore` 才会写入键盘。
 
-| Fedora 命令 | 用途 |
+| 平板命令 | 用途 |
 | --- | --- |
 | `sudo liuqin-folio-fw status` | 读取所接键盘的型号和版本 |
 | `sudo liuqin-folio-fw check` | 读取实物型号和版本，并核对默认自定义文件 |
@@ -26,10 +26,10 @@ a0859b976c6ecad71fd008f810cd6f5159f72a6312cf3a3592a76ec8a33b4158  custom.bin
 
 ## 安装与测试
 
-项目的 Fedora 内核构建会同时编译维护模块。`devbox run build -- --target packages` 生成的 `liuqin-kernel-modules-<release>` RPM 会把它安装到 `/usr/lib/modules/<release>/extra/liuqin_folio_power.ko`。随项目内核切换版本时，刷写工具会加载运行内核对应的模块。模块仅在执行维护命令时加载，平时由 `hid-nanosic` 处理键盘输入。
+项目的桌面内核会同时编译维护模块。按发行版构建 `--target packages` 时，配套的内核模块包会把它安装到 `/usr/lib/modules/<release>/extra/liuqin_folio_power.ko`。随项目内核切换版本时，刷写工具会加载运行内核对应的模块。模块仅在执行维护命令时加载，平时由 `hid-nanosic` 处理键盘输入。
 
-Fedora rootfs 构建时从本目录打包 `/usr/local/bin/liuqin-folio-fw` 和 `/usr/local/share/liuqin-folio-fw/{stock,custom}.bin`。重装后可用 `rpm -V liuqin-folio-fw` 离线核对安装文件，再用 `sudo liuqin-folio-fw check` 核对所接键盘与默认自定义固件。
+三个发行版均从本目录打包 `/usr/local/bin/liuqin-folio-fw` 和 `/usr/local/share/liuqin-folio-fw/{stock,custom}.bin`。重装后可对两个固件文件运行 `sha256sum`，与上方的 SHA-256 清单核对，再用 `sudo liuqin-folio-fw check` 核对所接键盘与默认自定义固件。
 
-若要给旧内核单独补建模块，在构建机的 Devbox 环境中运行 `ARCH=arm64 python3 build/lib/folio_power.py 内核源码目录 内核输出目录 模块工作目录 安装暂存目录`，再将暂存目录中该内核版本的 `extra/liuqin_folio_power.ko` 安装到平板的对应位置，并对目标文件运行 `restorecon`。
+若要给旧内核单独补建模块，在构建机的 Devbox 环境中运行 `ARCH=arm64 python3 build/lib/folio_power.py 内核源码目录 内核输出目录 模块工作目录 安装暂存目录`，再将暂存目录中该内核版本的 `extra/liuqin_folio_power.ko` 安装到平板的对应位置。使用 SELinux 的 Fedora 还需对目标文件运行 `restorecon`。
 
 在项目根目录运行 `python3 tests/input/folio-firmware.py` 可离线验证随包两份镜像的完整报文流与拒刷条件。也可依次传入同一对固件的其他文件路径。

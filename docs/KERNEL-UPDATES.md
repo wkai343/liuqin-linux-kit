@@ -2,10 +2,10 @@
 
 [项目首页](../README.md) ｜ [构建指南](BUILD.md) ｜ [硬件支持](HARDWARE.md)
 
-项目通过 Fedora RPM 或 Arch Linux ARM 的 pacman 包交付配套 boot 与模块，允许保留旧内核。
+项目通过 Fedora RPM、Arch Linux ARM 的 pacman 包或 Debian 的 deb 交付配套 boot 与模块，允许保留旧内核。
 安装软件包、Fastboot 临时启动、A 槽固定与回读已验证。
 系统内手动 `apply`、普通重启和 `confirm` 已在单台设备的多系统 ext4 默认根上验证；
-RPM 事务钩子的自动写入、故障恢复及其他布局仍需分别验收。
+各发行版软件包事务钩子的自动写入、故障恢复及其他布局仍需分别验收。
 **自动写引导默认停用，尚未提供在线内核仓库。**
 
 ## 配套要求
@@ -39,6 +39,8 @@ devbox run build -- --target packages
 
 Arch 使用 `devbox run build -- --config out/configs/archlinuxarm.json --target packages`。产物位于命令输出的 `arch-kernel-packages-<内容标识>/packages/`。镜像和模块的 pacman 包名包含内核身份摘要，事务钩子用它校验版本冲突、保护运行和回退所需的模块。
 
+Debian 使用 `devbox run build -- --config out/configs/debian.json --target packages`。命令输出的 `debian-kernel-packages-<内容标识>/packages/` 包含同批引导工具、内核镜像、模块和升级元包。
+
 同批软件包一起使用：
 
 | 软件包 | 内容 |
@@ -58,7 +60,7 @@ Arch 使用 `devbox run build -- --config out/configs/archlinuxarm.json --target
 
 ## 已安装系统更新
 
-1. 把同批软件包复制到平板，在 Fedora 执行 `sudo dnf install ./*.rpm`。使用版本化 pacman 内核包的 Arch 系统执行 `sudo pacman -U ./*.pkg.tar.zst`。
+1. 平板已装引导工具时，先用 `sudo liuqin-boot-update status` 查看自动写入设置。若已启用且准备临时试启动，在安装软件包前执行 `sudo liuqin-boot-update disable`。把同批软件包复制到平板，在 Fedora 执行 `sudo dnf install ./*.rpm`，在 Debian 执行 `sudo apt install ./*.deb`。使用版本化 pacman 内核包的 Arch 系统执行 `sudo pacman -U ./*.pkg.tar.zst`。
    默认只安装文件，不写 boot。
 2. 经电脑 Fastboot 临时验证桌面和硬件。多系统安装须先按[临时启动步骤](BUILD.md#已安装系统的临时启动)绑定并核对测试副本。正常重启回已安装的默认内核后再做更新预检，更新器要求运行内核与 `boot_a` 匹配。
 3. 执行 `sudo liuqin-boot-update check <release>` 与
@@ -66,8 +68,7 @@ Arch 使用 `devbox run build -- --config out/configs/archlinuxarm.json --target
    保留上一版 boot、模块和恢复材料；将完整旧 boot、多系统 `linux_boot` 内容、
    当前根绑定及需更换的设备配置备份到平板之外，并校验备份。
 4. 需要写入默认内核时，执行 `sudo liuqin-boot-update enable`，再执行
-   `sudo liuqin-boot-update apply <release>`。成功后普通重启，核对实际版本、配套硬件，
-   并执行 `sudo liuqin-boot-update confirm`。若此前停用自动写入，再执行
+   `sudo liuqin-boot-update apply <release>`。成功后普通重启，按[重启后的核验步骤](#普通重启后的核验)核对版本、事务状态和配套硬件。确认成功后，若更新前的设置为停用，再执行
    `sudo liuqin-boot-update disable` 恢复设置。
 
 多系统更新使用软件包中**尚未绑定系统**的发布镜像。更新器为当前默认项生成新的绑定版本，
@@ -76,14 +77,19 @@ Arch 使用 `devbox run build -- --config out/configs/archlinuxarm.json --target
 `plan` 中的版本 ID 和镜像校验值用于预览；`apply` 会重新核对现场并生成本次事务的版本 ID。
 重复安装后若绑定镜像与当前 `boot_a` 完全相同，会跳过刷写并保留原有回退版本。
 
-日常 `dnf upgrade` 主要更新用户态。发行版通用内核不能直接替代设备适配内核，
+日常使用 DNF、pacman 或 APT 更新用户态软件。发行版通用内核不能直接替代设备适配内核，
 `update-initramfs` 也不会更新平板的启动分区。
 
 ### 普通重启后的核验
 
-确认实际运行的 `uname -r` 与目标 release 相同，模块检查通过，`status` 的事务对应本次更新，
-再检查桌面和本次改动涉及的设备，最后执行 `confirm`。`confirm` 会核对运行内核和
-`boot_a`；临时启动通过、RPM 安装成功或 `apply` 完成回读都不能替代普通重启后的确认。
+普通重启后，在平板查看运行版本和事务记录。
+
+```sh
+uname -r
+sudo liuqin-boot-update status
+```
+
+将运行版本与本次事务的 `transaction.release` 对照。Debian 的 `liuqin-kernel-confirm.service` 在引导更新已启用且存储保护就绪后自动执行 `confirm`，核对运行内核、配套模块身份、`boot_a` 整分区及多系统登记。若本次事务的 `state` 已是 `confirmed`，可直接验收桌面和硬件。在停用自动写入之前再次执行 `confirm` 会返回 `nothing-pending`。若仍是 `verified`，检查 `sudo journalctl -b -u liuqin-kernel-confirm.service`，核对运行版本后执行 `sudo liuqin-boot-update confirm`，再查看 `status`。最后登录桌面，验证本次改动涉及的硬件。[确认服务](../build/scripts/build-liuqin-kernel-packages.py) · [确认逻辑](../device/boot/boot-update.py)
 
 包含 DP 音频和四路麦克风的内核还需要配套的版本化拓扑与 UCM，见
 [音频配套要求](AUDIO.md#拓扑与桌面)。重启后核对 Speaker、Mic、DisplayPort PCM
@@ -124,6 +130,8 @@ Arch 使用 `devbox run build -- --config out/configs/archlinuxarm.json --target
 写入或回读错误会尝试恢复旧引导并保留记录，但断电、强制杀进程或设备故障无法保证自动恢复。
 有未完成事务时先检查 `status` 并执行 `recover`；无法进入系统时使用电脑 Fastboot 与完整备份。
 不承诺自动 A/B 回滚。
+
+若多系统预检因缺少 `systems/<系统 ID>/manifest.json` 停止，先只读检查 `linux_boot`。按当前根绑定的 `boot_generation` 找到对应的 `transactions/linux-<boot_generation>/root-installed.json`，核对其内容与 `registry.json` 中的默认系统记录、实际根分区及镜像绑定一致。只有该事务的 `complete.json` 中两个摘要仍分别匹配当前登记文件与整个 `boot_a`，且缺少的路径确实不存在时，才可从已校验的副本恢复这一个清单。证据不符时保留现场，恢复后重新执行标准 `plan`。[多系统预检](../shared/liuqin_boot_update_store.py) · [Rec 的安装记录读取逻辑](../device/recovery/native-install.py)
 
 在独立 RAM 环境中维护已安装的 Fedora 时，可在目标 chroot 内用
 `LIUQIN_OFFLINE_SELINUX_RELABEL=1 rpm -Uvh ...`。内核 RPM 会用目标系统的 `setfiles` 递归补齐

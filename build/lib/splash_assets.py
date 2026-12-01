@@ -12,6 +12,10 @@ def theme_files(brand='Fedora'):
     template = (PROJECT/'device/boot/splash/theme.script.in').read_text()
     if template.count('@ROTATION@') != 1:
         raise ValueError('invalid oriented splash template')
+    if brand == 'Debian':
+        # Debian ships its 121×150 swirl beside the themes directory. Fit it
+        # into the 43-pixel logo row before the common scale and rotation.
+        template = template.replace('Image("watermark.png")', 'Image("../../debian-logo.png").Scale(35, 43)')
     result = {}
     for angle in ANGLES:
         name = f'liuqin-rotate-{angle}'
@@ -36,7 +40,7 @@ def install_themes(root, brand='Fedora'):
         path.chmod(0o644)
 
 
-def boot_splash_files():
+def boot_splash_files(daemon="/usr/bin/plymouthd"):
     files={
         'etc/plymouth/plymouthd.conf':'[Daemon]\nTheme=spinner\nShowDelay=0\nDeviceTimeout=5\n',
         'usr/libexec/liuqin-plymouth-guard':
@@ -68,7 +72,7 @@ def boot_splash_files():
             '[Service]\nEnvironment="LIUQIN_PLYMOUTH_CMDLINE=rhgb quiet"\n'
             'EnvironmentFile=-/run/liuqin-splash-orientation/plymouth.env\n'
             'ExecStartPre=-/usr/bin/python3 /usr/libexec/liuqin-splash-orientation prepare\n'
-            'ExecStart=\nExecStart=/usr/bin/plymouthd --mode='+mode+' --attach-to-session '
+            'ExecStart=\nExecStart='+daemon+' --mode='+mode+' --attach-to-session '
             '--kernel-command-line=${LIUQIN_PLYMOUTH_CMDLINE}\n')
     return files
 
@@ -77,7 +81,8 @@ def configure_splash(root, brand='Fedora'):
     from rootfs_common import write_config
 
     install_themes(root, brand)
-    for name, content in boot_splash_files().items():
+    daemon = '/usr/sbin/plymouthd' if (root/'usr/sbin/plymouthd').is_file() and not (root/'usr/bin/plymouthd').is_file() else '/usr/bin/plymouthd'
+    for name, content in boot_splash_files(daemon).items():
         write_config(root, name, content)
     units = root/'etc/systemd/system'
     links = {'graphical.target.wants/liuqin-splash-orientation.service': '../liuqin-splash-orientation.service'}

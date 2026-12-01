@@ -9,7 +9,7 @@ H.264/H.265 已能通过系统 FFmpeg 的 V4L2/Iris、DRM PRIME 路径播放，
 
 ## 入口与默认构建
 
-默认 Fedora 和 Arch Linux ARM 配方安装 `bubblewrap`。选用了修订版 FFmpeg，且 Firefox 和所需库
+Fedora、Arch Linux ARM 和 Debian 的默认配方都安装 `bubblewrap`。选用了修订版 FFmpeg，且 Firefox 和所需库
 均已安装时，构建器安装以下内容：
 
 - `/usr/local/bin/firefox`、`/usr/local/bin/liuqin-firefox`：指向独立启动器；
@@ -20,9 +20,10 @@ H.264/H.265 已能通过系统 FFmpeg 的 V4L2/Iris、DRM PRIME 路径播放，
 
 Arch Linux ARM 的 `compatibility-arch.json` 收录 Firefox `161.0-1-aarch64` 与 FFmpeg `2:9.1-2.1` 的组合。两个系统媒体库由同一个 pacman 包提供。加入新组合前需在实机上验证解码、重播、回退、浏览器重启及沙箱状态。
 
+Debian testing 的 `firefox-esr.desktop` 同样从菜单进入适配启动器。`compatibility-debian.json` 记录板级 FFmpeg 的 deb 版本。每次启动都用 dpkg-query 检查 `libavcodec63` 和 `libavutil61`，从 Debian 的 arm64 多架构目录探测 VP9 接口；兼容性检查失败时启动发行版原始 Firefox ESR。
+
 Fedora 桌面文件中的 `Exec=firefox` 沿用，Plasma 的 PATH 优先找到 `/usr/local/bin`。
-Arch 的桌面文件使用绝对路径。构建器从发行版的 `firefox.desktop` 生成同 ID 的
-`/usr/local/share/applications/firefox.desktop`，让菜单、默认浏览器和隐私窗口动作进入适配启动器。
+Arch 和 Debian 的桌面文件使用绝对路径。构建器在 `/usr/local/share/applications/` 下生成同 ID 的桌面文件，Arch 使用 `firefox.desktop`，Debian 使用 `firefox-esr.desktop`，让菜单、默认浏览器和隐私窗口动作进入适配启动器。
 已有本地桌面文件优先，发行版提供的翻译、URL 参数与窗口动作均予保留。
 显式调用 `/usr/bin/firefox` 或其他直接调用浏览器二进制的入口，在适配环境外仍走原版。
 新配置需要关闭已有 Firefox 进程后再启动；向旧进程转发 URL 不会替换其已加载的库。
@@ -30,8 +31,7 @@ Arch 的桌面文件使用绝对路径。构建器从发行版的 `firefox.deskt
 可从终端检查实际选择：
 
 ```sh
-LIUQIN_FIREFOX_MEDIA_DEBUG=1 firefox
-MOZ_LOG='PlatformDecoderModule:5,FFmpegVideo:5' firefox
+LIUQIN_FIREFOX_MEDIA_DEBUG=1 MOZ_LOG='PlatformDecoderModule:5,FFmpegVideo:5' firefox
 ```
 
 VP9 应出现 `V4L2 codec vp9_v4l2m2m`、`IsHardwareAccelerated=true` 和实际帧输出。
@@ -40,13 +40,15 @@ VP9 应出现 `V4L2 codec vp9_v4l2m2m`、`IsHardwareAccelerated=true` 和实际�
 
 ## 更新与回退
 
-Firefox 继续通过 pacman 或 DNF 更新。完全退出 Firefox 后从 Plasma 菜单或 `firefox` 重新启动，启动器会检查新版本。
+Firefox 继续通过发行版的包管理器更新。Fedora 使用 DNF，Arch 使用 pacman，Debian 的 `firefox-esr` 使用 APT。完全退出 Firefox 后从 Plasma 菜单或 `firefox` 重新启动，启动器会检查新版本。
 
 - 只有浏览器四个 ELF 的 GNU build ID、启动脚本摘要与精确 FFmpeg 包版本均命中完整验证记录时，才使用两项系统库映射。
 - 对于新浏览器和配方配套的 FFmpeg，启动器在私有视图内加载实际库，检查系统 `vp9_v4l2m2m`、原有 Opus 和 VP9 解码器选择。筛选库仅对原库的 `vp9`、`libvpx-vp9` 软件解码器返回不可选。它使用不透明的编解码器指针，其他接口直接解析到同一 Firefox 构建的原库。
 - 接口检查失败、系统 FFmpeg 与配方不匹配或命名空间不可用时，自动启动发行版原版。若 Firefox 内置库已经提供 `vp9_v4l2m2m`，也交由浏览器自行选择。硬件解码开关和驱动状态仍由 Firefox 在播放时判断。
 
 调试输出 `system FFmpeg for VP9` 表示接口检查通过。播放时再用上面的 RDD 日志核对硬解和出帧。检查在临时子进程中执行，日常浏览器不会继承检查用的库搜索路径。
+
+Debian Firefox ESR 的 FFVPX 也可能只提供 Opus 等解码器。调试输出 `FFVPX has no vp9 or libvpx-vp9 software decoder to filter` 时，启动器保留 ESR 的原始库布局。此时 ESR 可以直接从 Debian 的系统 FFmpeg 选择 `vp9_v4l2m2m`。升级 ESR 后可用同一段 VP9 视频检查 RDD 日志，确认持续收到 V4L2 输出帧。
 
 Fedora 的完整库映射记录覆盖 Firefox 159.0.1、160.0 与 FFmpeg `9.0.2-3.liuqin3.fc45`。构建时还从 Fedora FFmpeg 配方读取当前修订号，供 VP9 专用路径使用。Arch 的配套版本由 `compatibility-arch.json` 记录。
 
@@ -56,7 +58,7 @@ Fedora 的完整库映射记录覆盖 Firefox 159.0.1、160.0 与 FFmpeg `9.0.2-
 LIUQIN_FIREFOX_SYSTEM_FFMPEG=0 firefox
 ```
 
-撤销日常入口时，先关闭浏览器。Arch 同时移除本适配生成的本地桌面文件，再删除本适配创建的两个 `/usr/local/bin` 符号链接。
+撤销日常入口时，先关闭浏览器。Arch 和 Debian 需移除由本适配生成的本地桌面文件，保留用户自建的入口。各发行版再移除本适配创建的 `/usr/local/bin/firefox` 和 `/usr/local/bin/liuqin-firefox` 符号链接。
 
 ## 验证与维护
 

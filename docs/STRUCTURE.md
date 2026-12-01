@@ -10,8 +10,10 @@ build/
   lib/              镜像、归档和装配工具
   devbox/           主机环境、构建编排与配置示例
   kernel/           内核来源、配置与补丁
-  rootfs/           Fedora 与 Arch Linux ARM 基础系统来源、软件配方与 overlay
-  plasma-setup/     从 KDE 发布源码构建 Arch Linux ARM 首次启动向导的 PKGBUILD
+  rootfs/           Fedora、Arch Linux ARM 与 Debian 基础系统来源、软件配方与 overlay
+  arch-packages/     Arch 板级软件包的 PKGBUILD 和来源锁
+  debian-packages/   Debian 源包与 libclc 来源锁、板级插件构建脚本
+  plasma-setup/     从 KDE 发布源码构建首次启动向导的 Arch 和 Debian 打包文件
   ffmpeg/           固定 Fedora SRPM、Iris V4L2 补丁和播放器默认设置
   firefox/          系统 FFmpeg 启动适配与已验证兼容名单
   obs-v4l2/         独立 OBS 硬件编码器、CMake 构建与本地化资源
@@ -45,6 +47,7 @@ out/                中间文件、成品和报告
 - [构建端](../build/README.md)生成配套的 boot/rootfs。[电脑安装器](../installer/README.md)使用独立 Rec，运行时无需编译器或 Devbox。
 - 原生 Rec 的内核、DTB、ADB、LVGL 与运行载荷独立封装，默认镜像目录见下表。
 - Fedora 构建器使用 [rootfs_common.py](../build/lib/rootfs_common.py) 装配用户态，再嵌入目标内核包及模块。[pack-liuqin-rootfs.py](../build/scripts/pack-liuqin-rootfs.py) 将已适配的根系统打包成发布文件。更换内核不必重新装配桌面。
+- Arch 和 Debian 通过 [archive_flow.py](../build/lib/archive_flow.py) 共用传感器构建与 rootfs 打包步骤。打包时装入相应发行版的内核包，再核对 boot 与 rootfs 的内核契约。
 - 构建端和安装器共用[数据格式与接口](../shared/README.md)，确认计划后由[设备侧安装脚本](../device/installer/README.md)执行。
 
 各阶段命令及产物见[构建指南](BUILD.md#当前构建产物)。
@@ -58,8 +61,10 @@ out/                中间文件、成品和报告
 
 Fedora 的 `liuqin-device-support` 还安装 [设备配置](../device/rootfs-overlay)，包括内屏默认方向与缩放、环境光参考曲线、SensorProxy 激活、相机校准、音频和磁吸键盘映射。
 [Plasma 配置](../build/rootfs/plasma-overlay)提供 PowerDevil 合盖策略、登录服务和托盘入口。装配时先安装设备配置，再应用配方的桌面 overlay。
-默认系统构建 Fedora RPM。独立的 [DEB 设备包脚本](../build/scripts/build-liuqin-debs.sh)提供通用板级包，[内核打包工具](../build/scripts/build-liuqin-kernel-packages.py)也支持 DEB。Arch Linux ARM 桌面使用 pacman 装配，共用的板级文件和原生传感器组件由构建器装入根系统。
-两种包格式通过 [device_overlay.py](../build/lib/device_overlay.py) 装配 `board-overlay`，
+默认系统构建 Fedora RPM。Debian 配方用 APT 安装板级包和版本化内核包。[DEB 设备包脚本](../build/scripts/build-liuqin-debs.sh) · [内核打包工具](../build/scripts/build-liuqin-kernel-packages.py)
+
+Arch Linux ARM 桌面使用 pacman 装配，共用的板级文件和原生传感器组件由构建器装入根系统。
+RPM 和 DEB 通过 [device_overlay.py](../build/lib/device_overlay.py) 装配 `board-overlay`，
 复制前检查已有目标文件与异常父路径。DEB 可用 `BOARD_OVERLAY` 指定来源；
 Fedora 设备包缓存跟踪板级目录及装配代码，服务激活链接由打包入口生成。
 旧 GNOME 设置面板、会话 overlay、Snap 与 flash-kernel 集成已移除。

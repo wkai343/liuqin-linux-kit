@@ -81,9 +81,11 @@ M81 的原厂 UFS 节点列出 TX0、RX0 和 RX1 三个符号时钟。小米驱�
 
 `Xiaomi Consumer` 上报亮度、媒体和音量键。自定义模式只重映射这个接口的 HID usage。普通数字行、Esc 和平板侧边音量键各自走原有输入设备。使用原厂键盘固件时，这把键盘通过 `Xiaomi Keyboard` 上报 `Fn + 3` 至 `Fn + 6`，键码和修饰键与单按数字时相同。选项保存在平板上，udev 在多媒体接口重新出现时应用它，托盘在键盘拔下时隐藏。
 
+Debian 的托盘入口通过 AyatanaAppIndicator3 显示，用 GUdev 监听接卸，并调用 `pkexec` 切换模式。若图标可见但点击无效，可在桌面终端用 `command -v pkexec notify-send` 核对授权与通知程序。[托盘实现](../build/rootfs/plasma-overlay/usr/libexec/liuqin-folio-tray)
+
 验证时可用 `evtest` 分别选择 `Xiaomi Consumer` 和 `Xiaomi Keyboard`，在两种模式下核对表中各组合的按下和松开事件，再拔插键盘确认托盘勾选的模式。
 
-Fedora 镜像内置普通款键盘的刷写工具和两份固件。自定义固件可让键盘直接上报 F3 至 F6、反引号和 Delete。离线刷写和回刷命令见[磁吸键盘固件工具](../device/folio-firmware/README.md)。
+Fedora、Arch Linux ARM 和 Debian 的默认镜像均内置普通款键盘的刷写工具和两份固件。自定义固件可让键盘直接上报 F3 至 F6、反引号和 Delete。离线刷写和回刷命令见[磁吸键盘固件工具](../device/folio-firmware/README.md)。
 
 ### 键盘状态中断与睡眠
 

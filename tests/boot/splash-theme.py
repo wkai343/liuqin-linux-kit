@@ -63,10 +63,15 @@ Plymouth.SetQuitFunction=fun(cb) { global.quit_cb=cb; };
 '''
 # Packaged watermarks have different sizes. Keep the same independently
 # measured sprite centres at the 900-wide reference viewport.
-with (args.assets/'watermark.png').open('rb') as watermark:
+debian = 'Image("../../debian-logo.png")' in source
+logo_path = '../../debian-logo.png' if debian else 'watermark.png'
+with (args.assets/logo_path).open('rb') as watermark:
     header=watermark.read(24)
 assert header[:8]==b'\x89PNG\r\n\x1a\n' and header[12:16]==b'IHDR'
 w,h=struct.unpack('>II',header[16:24])
+if debian:
+    assert (w, h) == (121, 150)
+    w, h = 35, 43
 cx,cy,sx,sy={0:(450,1362.62,434,992),90:(55.78,720,254,704),
              180:(450,77.38,434,416),270:(844.22,720,614,704)}[angle]
 if angle in (90,270):w,h=h,w
@@ -95,6 +100,7 @@ test_reference=Image("watermark.png").Scale(149*unit,43*unit);
 test_rotated=rotate_landscape(test_reference);
 completed=1;
 '''
+checks = checks.replace('Image("watermark.png")', 'Image("'+logo_path+'")')
 for key,value in zip(['W','H','X','Y','SX','SY'],expected):checks=checks.replace('EXPECTED_'+key,str(value))
 with tempfile.TemporaryDirectory(prefix='liuqin-theme-check-') as tmp:
     path=Path(tmp)/'theme.script';path.write_text(prelude+source+checks)

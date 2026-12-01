@@ -79,9 +79,9 @@ runtime PM 引用、设定链路频率或启钟失败时返回错误。链路未
 
 ### 开关机画面
 
-Fedora 和 Arch Linux ARM 的默认 Plasma 配方先在固件帧缓冲上显示 Plymouth 动画，再交给原生 DRM。接管时面板会短暂熄屏并复位。
+Fedora、Arch Linux ARM 和 Debian 的默认 Plasma 配方使用各自的 Plymouth 主题。固件帧缓冲可用时先显示动画，再交给原生 DRM。接管时面板会短暂熄屏并复位。
 开机动画按保留的小米标识确定方向，识别失败时横屏；关机使用最后一次有效 Wayland 内屏方向，缺失时回退到开机方向或横屏。
-动画不通过重力传感器实时旋转，Fastboot 临时启动的黑帧也不能代替普通启动验收。
+验收时普通重启，观察小米标识与 Plasma 登录界面之间的动画，再用 `sudo journalctl -b -k -g liuqin-splash` 核对本次启动的交接日志。动画方向在启动时确定。
 
 根系统对 Plymouth 客户端等待设置上限，超时记录状态并尝试退出已核对身份的动画进程，避免阻塞后续服务。
 此保护未查明动画进程失去响应的内部原因。升级图形启动需包含配套主题、方向服务和插件。
@@ -330,6 +330,8 @@ Fedora 内核启用 `CONFIG_PM_DEBUG` 以提供 `/sys/power/pm_wakeup_irq`。服
 `--check` 会以桌面用户身份试读该接口和中断表，缺少接口时返回失败。
 它以独立 RPM 安装，不替换或锁定 Fedora PowerDevil/KWin/Mesa；
 源码、启用、移除与定向验收方法见该服务说明。普通熄屏及后台/未知唤醒不补偿。
+
+Debian 默认使用 Plasma 自身的睡眠唤醒流程，省略 `liuqin-resume-display` 补偿服务，保留处理面板告警的 `liuqin-display-recovery.service`。
 
 内核校准恢复与面板告警会话服务独立。后者通过当前活动 Wayland 会话的 `kscreen-doctor --dpms off/on` 恢复内屏。
 这两个命令作用于所有输出。每次发送前，服务都检查 KWin 输出和 DRM 物理接口，仅在内屏启用且外屏全部断开时发送。

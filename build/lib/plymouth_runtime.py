@@ -55,6 +55,8 @@ def permitted(path):
               'usr/share/X11/','usr/share/xkeyboard-config-2/','usr/lib64/','lib64/','usr/lib/plymouth/')
     return (path in exact or path.startswith(prefixes) or
             bool(re.fullmatch(r'usr/lib/[\w.+-]+\.so(?:\.[\w.+-]+)*',path)) or
+            bool(re.fullmatch(r'usr/lib/aarch64-linux-gnu/(?:[\w.+-]+\.so(?:\.[\w.+-]+)*|systemd/libsystemd-shared-[\w.+-]+\.so|plymouth/(?:renderers/)?[\w-]+\.so)',path)) or
+            bool(re.fullmatch(r'usr/share/doc/[a-z0-9.+-]+/copyright',path)) or
             bool(re.fullmatch(r'usr/lib/systemd/libsystemd-shared-[A-Za-z0-9.+_-]+\.so',path)))
 
 
@@ -86,16 +88,22 @@ def materialize(raw, output):
     return records,owners
 
 
-def populate_arch(raw, env):
+def populate_native(raw, env, distribution):
     # Arch's mkinitcpio hook selects plugins and theme data explicitly. The
     # native dynamic loader also resolves private RUNPATHs (notably systemd).
     loader = '/lib/ld-linux-aarch64.so.1'
-    lib = '/usr/lib/plymouth/'
-    programs = ['/usr/bin/plymouth', '/usr/bin/plymouthd', '/usr/bin/udevadm', '/usr/bin/fc-match',
-                '/usr/lib/systemd/systemd-udevd', '/usr/lib/libkmod.so.2', lib+'plymouthd-fd-escrow']
+    debian = distribution == 'debian'
+    libdir = '/usr/lib/aarch64-linux-gnu' if debian else '/usr/lib'
+    lib = libdir+'/plymouth/'
+    daemon = '/usr/sbin/plymouthd' if debian else '/usr/bin/plymouthd'
+    escrow = '/usr/libexec/plymouth/plymouthd-fd-escrow' if debian else lib+'plymouthd-fd-escrow'
+    programs = ['/usr/bin/plymouth', daemon, '/usr/bin/udevadm', '/usr/bin/fc-match',
+                '/usr/lib/systemd/systemd-udevd', libdir+'/libkmod.so.2', escrow]
     programs.extend(lib+plugin+'.so' for plugin in
                     ('text', 'details', 'two-step', 'script', 'label-freetype', 'renderers/drm', 'renderers/frame-buffer'))
     paths = set(programs) | {loader, '/usr/lib/os-release', '/usr/share/plymouth/plymouthd.defaults'}
+    if debian:
+        paths.add('/usr/share/plymouth/debian-logo.png')
     for program in programs:
         output = subprocess.check_output([loader, '--list', program], env=env, text=True)
         for line in output.splitlines():
@@ -111,7 +119,7 @@ def populate_arch(raw, env):
             raise ValueError('missing Arch Plymouth font: '+font)
         paths.add(name)
     for name in sorted(paths):
-        destination = raw/name.lstrip('/')
+        destination = raw/('usr/bin/plymouthd' if name == daemon else name.lstrip('/'))
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(name, destination)
     for directory in ('usr/share/plymouth/themes/spinner', 'usr/share/plymouth/themes/text',
@@ -139,9 +147,9 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes'), distribution=
     raw=output/'raw';raw.mkdir()
     env=dict(os.environ,LC_ALL='C',PLYMOUTH_THEME_NAME='spinner',SYSTEMD_UNIT_DIR='/nonexistent',
              HOME='/nonexistent',XDG_CONFIG_HOME='/nonexistent',XDG_DATA_HOME='/nonexistent')
-    if distribution == 'archlinuxarm':
-        populate_arch(raw, env)
-        libdir = 'usr/lib'
+    if distribution in ('archlinuxarm','debian'):
+        populate_native(raw, env, distribution)
+        libdir = 'usr/lib/aarch64-linux-gnu' if distribution == 'debian' else 'usr/lib'
     else:
         populate_fedora(raw, env)
         libdir = 'usr/lib64'
@@ -180,12 +188,31 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes'), distribution=
                         and name != '/etc/plymouth/plymouthd.conf'})
         packages = sorted(set(subprocess.check_output(['pacman', '-Qqo', *owned], env=env, text=True).splitlines()))
         metadata = subprocess.check_output(['pacman', '-Q', *packages], env=env, text=True)
+    elif distribution == 'debian':
+        # dpkg records the original paths, including the daemon in /usr/sbin.
+        owners = {('/usr/sbin/plymouthd' if name == '/usr/bin/plymouthd' else str(Path(name).resolve()))
+                  for name in sources if not name.startswith('/usr/share/plymouth/themes/liuqin-rotate-')}
+        query = subprocess.run(['dpkg-query','-S',*sorted(owners)],capture_output=True,text=True,env=env)
+        packages = sorted({line.split(': ',1)[0].split(':')[0] for line in query.stdout.splitlines()
+                           if ': ' in line})
+        if not {'plymouth','plymouth-themes','udev'} <= set(packages):
+            raise ValueError('Debian Plymouth package ownership is incomplete')
+        metadata = subprocess.check_output(['dpkg-query','-W','-f=${binary:Package}\t${Version}\n',*packages],
+                                           env=env,text=True)
     else:
         query=subprocess.run(['rpm','-qf','--qf','%{NAME}\n',*sorted(sources)],env=env,text=True,capture_output=True)
         packages=sorted({line for line in query.stdout.splitlines() if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9+_.-]*',line)})
         metadata=subprocess.check_output(['rpm','-q','--qf','%{NEVRA}\t%{SOURCERPM}\n',*packages],env=env,text=True)
     # Retain licenses next to the runtime's package provenance.
     for package in packages:
+        if distribution == 'debian':
+            name='usr/share/doc/'+package+'/copyright'
+            source=Path('/')/name
+            if source.is_file():
+                content=source.read_bytes();destination=normalized/name
+                destination.parent.mkdir(parents=True,exist_ok=True);destination.write_bytes(content)
+                records[name]={'sha256':hashlib.sha256(content).hexdigest(),'mode':0o644,'size':len(content)}
+            continue
         for directory in sorted(Path('/usr/share/licenses').glob(package+'*')):
             for file in sorted(directory.rglob('*')):
                 if not file.is_file():continue
@@ -220,5 +247,5 @@ def collect(output, themes_dir=Path('/usr/share/plymouth/themes'), distribution=
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--themes-dir',type=Path,default=Path('/usr/share/plymouth/themes'))
-    parser.add_argument('--distribution', choices=('fedora','archlinuxarm'), default='fedora')
+    parser.add_argument('--distribution', choices=('fedora','archlinuxarm','debian'), default='fedora')
     args=parser.parse_args();collect(args.out,args.themes_dir,args.distribution)

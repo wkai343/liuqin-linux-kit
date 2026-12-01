@@ -11,8 +11,10 @@ import subprocess
 import sys
 
 ARCH = Path('/etc/arch-release').is_file()
-SYSTEM_LIB = Path('/usr/lib' if ARCH else '/usr/lib64')
-LIB = SYSTEM_LIB/'firefox'
+DEBIAN = Path('/usr/lib/firefox-esr/firefox-esr').is_file()
+SYSTEM_LIB = Path('/usr/lib/aarch64-linux-gnu' if DEBIAN else ('/usr/lib' if ARCH else '/usr/lib64'))
+LIB = Path('/usr/lib/firefox-esr') if DEBIAN else SYSTEM_LIB/'firefox'
+ELF = 'firefox-esr' if DEBIAN else 'firefox'
 BIN = Path('/usr/bin')
 DATA = Path('/usr/local/share/liuqin-firefox')
 HELPER = Path('/usr/local/libexec/liuqin-firefox')
@@ -65,7 +67,7 @@ def build_id(path):
 
 def identity(library, launcher):
     return dict(elf={name: build_id(library/name) for name in
-                    ('firefox', 'libxul.so', 'libmozavcodec.so', 'libmozavutil.so')},
+                    (ELF, 'libxul.so', 'libmozavcodec.so', 'libmozavutil.so')},
                 launcher_sha256=hashlib.sha256(launcher.read_bytes()).hexdigest())
 
 
@@ -107,7 +109,7 @@ def command(mode, library, binary, arguments):
         if ARCH or mode == Mode.VP9:
             # Arch's internal restart may exec the ELF directly. Keep the
             # browser and libxul paired with these codecs until that view exits.
-            names = ['firefox', 'libxul.so']
+            names = [ELF, 'libxul.so']
             if mode == Mode.VP9:
                 names.append('libmozavutil.so')
                 if (library/'libgkcodecs.so').is_file():
@@ -126,7 +128,9 @@ def command(mode, library, binary, arguments):
     else:
         prefix += ['--ro-bind', str(binary/'firefox'), str(BIN/'firefox'),
                    '--unsetenv', MARKER]
-    return [*prefix, '--', str(HOST/'bin/firefox'), *arguments]
+    # Debian's /usr/bin/firefox is a shell trampoline to firefox-esr.
+    executable = LIB/ELF if DEBIAN else HOST/'bin/firefox'
+    return [*prefix, '--', str(executable), *arguments]
 
 
 def main():
@@ -138,7 +142,11 @@ def main():
     try:
         if os.environ.get('LIUQIN_FIREFOX_SYSTEM_FFMPEG') != '0':
             manifest = json.loads((DATA/'compatibility.json').read_text())
-            if ARCH:
+            if DEBIAN:
+                packages = subprocess.check_output(
+                    ['/usr/bin/dpkg-query','-W','-f=${Version}\n','libavcodec63','libavutil61'],
+                    text=True,timeout=5).splitlines()
+            elif ARCH:
                 # Arch ships both system libraries in the same package.
                 name, version = subprocess.check_output(
                     ['/usr/bin/pacman', '-Q', 'ffmpeg'], text=True, timeout=5).split()
@@ -155,11 +163,16 @@ def main():
             probe = candidate[:candidate.index('--')]
             if mode == Mode.VP9:
                 probe += ['--setenv', 'LD_LIBRARY_PATH', str(LIB), '--', '/usr/bin/python3',
-                          '-I', str(DATA/'check-vp9.py'), str(LIB)]
+                          '-I', str(DATA/'check-vp9.py'), str(LIB), str(SYSTEM_LIB/'libavcodec.so.63')]
             else:
                 probe += ['--', '/usr/bin/true']
             subprocess.run(probe,
                 check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5)
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr
+        if isinstance(detail, bytes):
+            detail = detail.decode(errors='replace')
+        mode, reason = Mode.VENDOR, (detail or '').strip() or str(error)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         mode, reason = Mode.VENDOR, str(error)
     if os.environ.get('LIUQIN_FIREFOX_MEDIA_DEBUG') == '1':

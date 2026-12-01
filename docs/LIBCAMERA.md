@@ -6,6 +6,8 @@
 
 Arch Linux ARM 的本地 libcamera 包从同一源码归档应用板级补丁，提供 simple 管线、签名 IPA、`cam` 和 GStreamer 插件。配套的 PipeWire 后端安装在 `/usr/lib/spa-0.2/libcamera`。可用 `cam -l` 核对两个传感器，再在 Kamoso 中分别检查预览、后摄对焦和录制。[Arch libcamera 配方](../build/arch-packages/libcamera/PKGBUILD)
 
+Debian testing 在锁定的 Debian libcamera 源包上应用同一组板级补丁。用 Debian 配置运行 `--target libcamera` 可生成 deb。`libcamera-tools` 与 `libcamera-v4l2` 需要相同版本。完整镜像另装 PipeWire 后端，位于 `/usr/lib/aarch64-linux-gnu/spa-0.2/libcamera/libspa-liuqin-libcamera.so`。在平板上运行 `cam -l` 核对前、后两个相机条目，运行 `wpctl status` 检查会话中的摄像头来源。[Debian 构建方法](BUILD.md#构建-debian-testing) · [Debian 源包锁](../build/debian-packages/sources.json)
+
 ## 行为
 
 - IMX596 使用 Sony 的 `1024 / (1024 - code)` 模拟增益换算。

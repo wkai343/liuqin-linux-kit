@@ -69,6 +69,8 @@ KWin 6.8.2 默认曲线只有 `[0, 1]`，所以单独打开开关可能始终保
 登录界面保留独立的静态显示配置；已有 `~/.config/kwinoutputconfig.json`
 优先，构建不会覆盖已有用户的开关、曲线、旋转或外接屏设置。
 
+Debian 构建根据已安装的 KWin 版本写入曲线。6.7 的 `autoBrightnessCurve` 是 11 个照度阈值，分别对应 0% 到 100% 的亮度，每档相差 10%。构建器对原厂参考点做反向插值，并保留零照度时的最低亮度。6.8 使用完整的 29 个照度和亮度坐标。若 6.7 的用户配置中出现 11 个零，正常的非负照度都会选中 100% 亮度。[KWin 6.7 曲线读写与采样](https://invent.kde.org/plasma/kwin/-/blob/v6.7.4/src/core/backendoutput.cpp) · [KWin 6.8 曲线读写](https://invent.kde.org/plasma/kwin/-/blob/v6.8.2/src/core/backendoutput.cpp)
+
 [KWin 6.8.2 策略](https://invent.kde.org/plasma/kwin/-/blob/v6.8.2/src/workspace.cpp)
 采用约 20% 亮度死区和 2 秒后续采样延迟，控制点间线性插值。
 自动亮度开启时手动调亮/调暗，会更新当前照度附近的学习曲线。其设置入口为
